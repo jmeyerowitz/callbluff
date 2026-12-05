@@ -40,7 +40,12 @@ From that moment on, every time your AI finishes editing code in **any** project
 
 Prefer not to touch the terminal yourself? **Paste this prompt straight into Antigravity, Cursor, Claude Code, Codex, or Gemini:**
 
-> Install `callbluff` on my machine (`brew install jmeyerowitz/tap/callbluff` on Mac, or `curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh` on Mac/Linux), run `callbluff setup` so it protects all my projects automatically, and then run `callbluff scan` here to tell me if there are any fake tests or hidden errors.
+```text
+Install callbluff on my machine (brew install jmeyerowitz/tap/callbluff on Mac,
+or curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
+on Mac/Linux), run callbluff setup so it protects all my projects automatically,
+and then run callbluff scan here to tell me if there are any fake tests or hidden errors.
+```
 
 ---
 
