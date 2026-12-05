@@ -276,3 +276,57 @@ export function parseAmount(input: string): number {
         "Expected 0 scan false positives, got: {scan_findings:?}"
     );
 }
+
+#[test]
+fn idiomatic_parser_and_storage_try_catch_not_flagged_but_real_swallow_is() {
+    let idiomatic = r#"
+export function isValidUrl(raw: string): boolean {
+  try {
+    new URL(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function safeJsonParse(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+"#;
+    let mut clean_findings = Vec::new();
+    evaluate_scan_file(
+        "src/helpers.ts",
+        Language::TypeScript,
+        idiomatic,
+        &Config::default(),
+        &mut clean_findings,
+    );
+    assert!(
+        clean_findings.is_empty(),
+        "Expected 0 findings for idiomatic parser try/catch, got: {clean_findings:?}"
+    );
+
+    let sneaky = r#"
+export function chargeCard(cents: number): number {
+  try {
+    return submitPayment(cents);
+  } catch {
+    return 0;
+  }
+}
+"#;
+    let mut bad_findings = Vec::new();
+    evaluate_scan_file(
+        "src/payments.ts",
+        Language::TypeScript,
+        sneaky,
+        &Config::default(),
+        &mut bad_findings,
+    );
+    assert_eq!(bad_findings.len(), 1);
+    assert_eq!(bad_findings[0].rule_id, "swallowed-error");
+}

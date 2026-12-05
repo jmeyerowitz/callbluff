@@ -417,12 +417,48 @@ fn inspect_catch(node: Node<'_>, src: &[u8], sem: &mut FileSemantics) {
         false
     };
 
+    if is_swallowed && is_idiomatic_try_catch(node, src) {
+        return;
+    }
+
     sem.catches.push(CatchBlock {
         line,
         end_line,
         is_swallowed,
         snippet: one_line_snippet(node_text(node, src), 120),
     });
+}
+
+fn is_idiomatic_try_catch(catch_node: Node<'_>, src: &[u8]) -> bool {
+    let Some(try_stmt) = catch_node.parent() else {
+        return false;
+    };
+    let Some(try_body) = try_stmt.child_by_field_name("body") else {
+        return false;
+    };
+    let try_lines = try_body
+        .end_position()
+        .row
+        .saturating_sub(try_body.start_position().row)
+        + 1;
+    if try_lines > 6 {
+        return false;
+    }
+    let body_text = node_text(try_body, src);
+    const IDIOMATIC_PATTERNS: &[&str] = &[
+        "new URL(",
+        "JSON.parse(",
+        "sessionStorage",
+        "localStorage",
+        "decodeURIComponent(",
+        "decodeURI(",
+        "atob(",
+        "btoa(",
+        "new RegExp(",
+        "Date.parse(",
+        "new Date(",
+    ];
+    IDIOMATIC_PATTERNS.iter().any(|p| body_text.contains(p))
 }
 
 fn is_trivial_fallback_literal(expr: &str) -> bool {

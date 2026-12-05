@@ -97,19 +97,30 @@ pub fn render_pretty(report: &Report) -> String {
     } else {
         format!("BLOCKED ({}/100)", report.score)
     };
-    let padded_status = format!("{raw_status:<17}");
-    let status_text = if report.passed {
-        padded_status.green().bold().to_string()
+    let left1 = format!("callbluff {:<8}", report.command);
+    let right1_plain = format!("Integrity: {raw_status}");
+    let line1_plain = format!("{left1} │ {right1_plain}");
+    let line2 = format!(
+        "Files: {:<5} High: {:<4} Med: {:<4} Low: {:<4} {:>5}ms",
+        report.files_analyzed, high, med, low, report.duration_ms
+    );
+
+    let inner_w = line1_plain.chars().count().max(line2.chars().count());
+    let line1_pad = " ".repeat(inner_w - line1_plain.chars().count());
+    let line2_pad = " ".repeat(inner_w - line2.chars().count());
+
+    let colored_status = if report.passed {
+        raw_status.green().bold().to_string()
     } else {
-        padded_status.red().bold().to_string()
+        raw_status.red().bold().to_string()
     };
+    let border = "─".repeat(inner_w + 2);
 
     out.push_str(&format!(
-        "┌──────────────────────────────────────────────────┐\n\
-         │ callbluff {:<8} │ Integrity: {} │\n\
-         │ Files: {:<4}  High: {:<3}  Med: {:<3}  Low: {:<3}  {:>4}ms │\n\
-         └──────────────────────────────────────────────────┘\n",
-        report.command, status_text, report.files_analyzed, high, med, low, report.duration_ms
+        "┌{border}┐\n\
+         │ {left1} │ Integrity: {colored_status}{line1_pad} │\n\
+         │ {line2}{line2_pad} │\n\
+         └{border}┘\n",
     ));
 
     out
