@@ -61,7 +61,7 @@ Example output when an agent tries to fake green:
 
 ## Works With Every AI Harness
 
-One Rust binary supports **Claude Code, Cursor, OpenAI Codex, Antigravity**, and standard Git hooks—via native hooks, workspace rules, and a built-in stdio MCP server (`callbluff mcp`).
+One Rust binary supports **Claude Code, Cursor, OpenAI Codex, Gemini CLI, Antigravity**, and standard Git hooks—via native blocking Stop/AfterAgent hooks, workspace rules, and a built-in stdio MCP server (`callbluff mcp`).
 
 ```bash
 # Configure all supported harnesses + git pre-commit in one command
@@ -71,14 +71,16 @@ callbluff hook init --all
 callbluff hook init --claude --pre-commit
 callbluff hook init --cursor
 callbluff hook init --codex
+callbluff hook init --gemini
 callbluff hook init --antigravity
 ```
 
 | Harness | What `callbluff hook init` configures |
 | :--- | :--- |
 | **Claude Code** | `Stop` hook in `.claude/settings.json` (exits `2` on shortcuts so Claude fixes them before stopping) + `.mcp.json` |
-| **Cursor** | MCP server in `.cursor/mcp.json` + always-apply rule in `.cursor/rules/callbluff.mdc` |
-| **OpenAI Codex** | `[mcp_servers.callbluff]` in `.codex/config.toml` + verification block in `AGENTS.md` |
+| **Cursor** | `stop` hook in `.cursor/hooks.json` + `.cursor/mcp.json` + always-apply rule in `.cursor/rules/callbluff.mdc` |
+| **OpenAI Codex** | `Stop` hook in `.codex/hooks.json` + `[mcp_servers.callbluff]` in `.codex/config.toml` + `AGENTS.md` rule |
+| **Gemini CLI** | `AfterAgent` blocking hook (`callbluff hook run --gemini`) + `mcpServers.callbluff` in `.gemini/settings.json` |
 | **Antigravity** | Workspace skill in `.agents/skills/callbluff/SKILL.md` + ready-to-paste `mcp_config.json` snippet |
 | **Git** | Executable `.git/hooks/pre-commit` running `callbluff check` |
 
@@ -164,6 +166,7 @@ test_command: "npx vitest run"
 
 - [x] **v0.1.0:** Native Rust + Tree-sitter engine (TS/JS/Python), 10 deterministic rules, Claude Code `Stop` hook, `scan`, `verify` worktree runner, JSON/SARIF output, GitHub Action, prebuilt cross-platform binaries, Homebrew tap (`brew install jmeyerowitz/tap/callbluff`), and `curl | sh` installer
 - [x] **v0.1.1:** Built-in stdio MCP server (`callbluff mcp`) + 1-command multi-harness setup for Claude Code, Cursor, Codex, and Antigravity
+- [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor (`.cursor/hooks.json`), Codex CLI (`.codex/hooks.json`), and Gemini CLI (`.gemini/settings.json`)
 - [ ] **v0.2:** `npx` / `uvx` wrappers, Go & Rust Tree-sitter grammars, and diff-scoped micro-mutation testing
 
 ---

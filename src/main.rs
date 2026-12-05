@@ -1,7 +1,7 @@
 use anyhow::Result;
 use callbluff::config::Config;
 use callbluff::git::find_repo_root;
-use callbluff::hook::{init_harness_hooks, run_claude_hook, HookTargets};
+use callbluff::hook::{init_harness_hooks, run_claude_hook, run_gemini_hook, HookTargets};
 use callbluff::mcp::serve_stdio;
 use callbluff::model::Severity;
 use callbluff::reporter::{self, OutputFormat};
@@ -59,7 +59,7 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
         format: OutputFormat,
     },
-    /// Manage AI harness hooks, rules, and MCP configs (Claude Code, Cursor, Codex, Antigravity)
+    /// Manage AI harness hooks, rules, and MCP configs (Claude Code, Cursor, Codex, Gemini CLI, Antigravity)
     Hook {
         #[command(subcommand)]
         action: HookAction,
@@ -77,27 +77,33 @@ enum HookAction {
         /// Install Claude Code Stop hook (.claude/settings.json) and MCP (.mcp.json)
         #[arg(long)]
         claude: bool,
-        /// Install Cursor MCP (.cursor/mcp.json) and always-apply rule (.cursor/rules/callbluff.mdc)
+        /// Install Cursor stop hook (.cursor/hooks.json), MCP (.cursor/mcp.json), and rule (.cursor/rules/callbluff.mdc)
         #[arg(long)]
         cursor: bool,
-        /// Install OpenAI Codex MCP (.codex/config.toml) and AGENTS.md rule
+        /// Install OpenAI Codex Stop hook (.codex/hooks.json), MCP (.codex/config.toml), and AGENTS.md rule
         #[arg(long)]
         codex: bool,
+        /// Install Gemini CLI AfterAgent hook and MCP (.gemini/settings.json)
+        #[arg(long)]
+        gemini: bool,
         /// Install Antigravity workspace skill (.agents/skills/callbluff/SKILL.md)
         #[arg(long)]
         antigravity: bool,
         /// Install Git pre-commit hook in .git/hooks/pre-commit
         #[arg(long)]
         pre_commit: bool,
-        /// Install all harnesses (Claude Code, Cursor, Codex, Antigravity, and pre-commit)
+        /// Install all harnesses (Claude Code, Cursor, Codex, Gemini CLI, Antigravity, and pre-commit)
         #[arg(long)]
         all: bool,
     },
-    /// Run as a Claude Code Stop hook (exits 2 with remediation instructions if bluffs found)
+    /// Run as a Stop / AfterAgent hook (exits 2 on stderr, or outputs Gemini JSON with --gemini)
     Run {
         /// Maximum consecutive blocks per session before allowing stop
         #[arg(long, default_value_t = 2)]
         max_blocks: usize,
+        /// Output Gemini CLI AfterAgent JSON decision on stdout
+        #[arg(long)]
+        gemini: bool,
     },
 }
 
@@ -171,6 +177,7 @@ fn dispatch() -> Result<ExitCode> {
                 claude,
                 cursor,
                 codex,
+                gemini,
                 antigravity,
                 pre_commit,
                 all,
@@ -181,6 +188,7 @@ fn dispatch() -> Result<ExitCode> {
                         claude: true,
                         cursor: true,
                         codex: true,
+                        gemini: true,
                         antigravity: true,
                         pre_commit: true,
                     }
@@ -189,6 +197,7 @@ fn dispatch() -> Result<ExitCode> {
                         claude,
                         cursor,
                         codex,
+                        gemini,
                         antigravity,
                         pre_commit,
                     }
@@ -199,10 +208,16 @@ fn dispatch() -> Result<ExitCode> {
                 }
                 Ok(ExitCode::SUCCESS)
             }
-            HookAction::Run { max_blocks } => {
+            HookAction::Run { max_blocks, gemini } => {
                 let repo_root = find_repo_root(&cwd)?;
-                let code = run_claude_hook(&repo_root, max_blocks)?;
-                Ok(ExitCode::from(code as u8))
+                if gemini {
+                    let payload = run_gemini_hook(&repo_root, max_blocks)?;
+                    println!("{payload}");
+                    Ok(ExitCode::SUCCESS)
+                } else {
+                    let code = run_claude_hook(&repo_root, max_blocks)?;
+                    Ok(ExitCode::from(code as u8))
+                }
             }
         },
         Commands::Mcp => {

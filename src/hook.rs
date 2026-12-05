@@ -1,4 +1,5 @@
 use crate::config::Config;
+use crate::model::Report;
 use crate::reporter;
 use crate::run_check;
 use anyhow::{Context, Result};
@@ -19,13 +20,19 @@ pub struct HookTargets {
     pub claude: bool,
     pub cursor: bool,
     pub codex: bool,
+    pub gemini: bool,
     pub antigravity: bool,
     pub pre_commit: bool,
 }
 
 impl HookTargets {
     pub fn any_selected(&self) -> bool {
-        self.claude || self.cursor || self.codex || self.antigravity || self.pre_commit
+        self.claude
+            || self.cursor
+            || self.codex
+            || self.gemini
+            || self.antigravity
+            || self.pre_commit
     }
 }
 
@@ -48,7 +55,11 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     let mut actions = Vec::new();
 
     if targets.claude {
-        actions.push(install_claude_stop_hook(repo_root)?);
+        actions.push(install_stop_hook_json(
+            &repo_root.join(".claude/settings.json"),
+            "Claude Code",
+            "Stop",
+        )?);
         actions.push(upsert_mcp_json(
             &repo_root.join(".mcp.json"),
             "Claude Code",
@@ -56,6 +67,7 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     }
 
     if targets.cursor {
+        actions.push(install_cursor_stop_hook(repo_root)?);
         actions.push(upsert_mcp_json(
             &repo_root.join(".cursor/mcp.json"),
             "Cursor",
@@ -64,8 +76,17 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     }
 
     if targets.codex {
+        actions.push(install_stop_hook_json(
+            &repo_root.join(".codex/hooks.json"),
+            "Codex CLI",
+            "Stop",
+        )?);
         actions.push(install_codex_mcp_toml(repo_root)?);
         actions.push(install_agents_md_rule(repo_root)?);
+    }
+
+    if targets.gemini {
+        actions.push(install_gemini_cli_settings(repo_root)?);
     }
 
     if targets.antigravity {
@@ -82,23 +103,23 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     Ok(actions)
 }
 
-fn install_claude_stop_hook(repo_root: &Path) -> Result<String> {
-    let claude_dir = repo_root.join(".claude");
-    fs::create_dir_all(&claude_dir)?;
-    let settings_path = claude_dir.join("settings.json");
+fn install_stop_hook_json(path: &Path, label: &str, event_key: &str) -> Result<String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
 
-    let mut root_val = read_json_object_or_empty(&settings_path)?;
+    let mut root_val = read_json_object_or_empty(path)?;
     let root_obj = root_val
         .as_object_mut()
-        .context(".claude/settings.json root must be a JSON object")?;
+        .with_context(|| format!("{} root must be a JSON object", path.display()))?;
     let hooks_val = root_obj.entry("hooks").or_insert_with(|| json!({}));
     let hooks_obj = hooks_val
         .as_object_mut()
-        .context(".claude/settings.json hooks must be a JSON object")?;
-    let stop_val = hooks_obj.entry("Stop").or_insert_with(|| json!([]));
+        .with_context(|| format!("{} hooks must be a JSON object", path.display()))?;
+    let stop_val = hooks_obj.entry(event_key).or_insert_with(|| json!([]));
     let stop_arr = stop_val
         .as_array_mut()
-        .context(".claude/settings.json hooks.Stop must be an array")?;
+        .with_context(|| format!("{} hooks.{event_key} must be an array", path.display()))?;
 
     let already_installed = stop_arr
         .iter()
@@ -114,14 +135,124 @@ fn install_claude_stop_hook(repo_root: &Path) -> Result<String> {
             ]
         }));
         let formatted = serde_json::to_string_pretty(&root_val)?;
+        fs::write(path, format!("{formatted}\n"))?;
+        Ok(format!(
+            "Added {label} {event_key} hook to {}",
+            path.display()
+        ))
+    } else {
+        Ok(format!(
+            "{label} {event_key} hook already configured in {}",
+            path.display()
+        ))
+    }
+}
+
+fn install_cursor_stop_hook(repo_root: &Path) -> Result<String> {
+    let cursor_dir = repo_root.join(".cursor");
+    fs::create_dir_all(&cursor_dir)?;
+    let hooks_path = cursor_dir.join("hooks.json");
+
+    let mut root_val = read_json_object_or_empty(&hooks_path)?;
+    let root_obj = root_val
+        .as_object_mut()
+        .context(".cursor/hooks.json root must be a JSON object")?;
+    root_obj.entry("version").or_insert_with(|| json!(1));
+    let hooks_val = root_obj.entry("hooks").or_insert_with(|| json!({}));
+    let hooks_obj = hooks_val
+        .as_object_mut()
+        .context(".cursor/hooks.json hooks must be a JSON object")?;
+    let stop_val = hooks_obj.entry("stop").or_insert_with(|| json!([]));
+    let stop_arr = stop_val
+        .as_array_mut()
+        .context(".cursor/hooks.json hooks.stop must be an array")?;
+
+    let already_installed = stop_arr
+        .iter()
+        .any(|entry| entry.to_string().contains("callbluff hook run"));
+
+    if !already_installed {
+        stop_arr.push(json!({
+            "command": "callbluff hook run"
+        }));
+        let formatted = serde_json::to_string_pretty(&root_val)?;
+        fs::write(&hooks_path, format!("{formatted}\n"))?;
+        Ok(format!(
+            "Added Cursor stop hook to {}",
+            hooks_path.display()
+        ))
+    } else {
+        Ok(format!(
+            "Cursor stop hook already configured in {}",
+            hooks_path.display()
+        ))
+    }
+}
+
+fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
+    let gemini_dir = repo_root.join(".gemini");
+    fs::create_dir_all(&gemini_dir)?;
+    let settings_path = gemini_dir.join("settings.json");
+
+    let mut root_val = read_json_object_or_empty(&settings_path)?;
+    let root_obj = root_val
+        .as_object_mut()
+        .context(".gemini/settings.json root must be a JSON object")?;
+
+    let mut changed = false;
+
+    let servers_val = root_obj.entry("mcpServers").or_insert_with(|| json!({}));
+    let servers_obj = servers_val
+        .as_object_mut()
+        .context(".gemini/settings.json mcpServers must be a JSON object")?;
+    if !servers_obj.contains_key("callbluff") {
+        servers_obj.insert(
+            "callbluff".to_string(),
+            json!({
+                "command": "callbluff",
+                "args": ["mcp"]
+            }),
+        );
+        changed = true;
+    }
+
+    let hooks_val = root_obj.entry("hooks").or_insert_with(|| json!({}));
+    let hooks_obj = hooks_val
+        .as_object_mut()
+        .context(".gemini/settings.json hooks must be a JSON object")?;
+    let after_val = hooks_obj.entry("AfterAgent").or_insert_with(|| json!([]));
+    let after_arr = after_val
+        .as_array_mut()
+        .context(".gemini/settings.json hooks.AfterAgent must be an array")?;
+
+    let already_installed = after_arr
+        .iter()
+        .any(|entry| entry.to_string().contains("callbluff hook run"));
+    if !already_installed {
+        after_arr.push(json!({
+            "matcher": "*",
+            "hooks": [
+                {
+                    "name": "callbluff",
+                    "type": "command",
+                    "command": "callbluff hook run --gemini",
+                    "timeout": 30000
+                }
+            ]
+        }));
+        changed = true;
+    }
+
+    if changed {
+        let formatted = serde_json::to_string_pretty(&root_val)?;
         fs::write(&settings_path, format!("{formatted}\n"))?;
         Ok(format!(
-            "Added Claude Code Stop hook to {}",
+            "Added Gemini CLI AfterAgent hook and MCP server to {}",
             settings_path.display()
         ))
     } else {
         Ok(format!(
-            "Claude Code Stop hook already configured in {}",
+            "Gemini CLI AfterAgent hook and MCP server already configured in {}",
             settings_path.display()
         ))
     }
@@ -327,17 +458,23 @@ fn read_json_object_or_empty(path: &Path) -> Result<Value> {
     }
 }
 
-pub fn run_claude_hook(repo_root: &Path, max_blocks: usize) -> Result<i32> {
+enum HookOutcome {
+    Allow,
+    MaxBlocksReached(usize),
+    Block(Report),
+}
+
+fn evaluate_hook_guard(repo_root: &Path, max_blocks: usize, suffix: &str) -> Result<HookOutcome> {
     let input = read_hook_stdin();
     let sid = sanitize_session_id(input.session_id.as_deref().unwrap_or("default"));
-    let state_file = std::env::temp_dir().join(format!("callbluff-hook-{sid}.count"));
+    let state_file = std::env::temp_dir().join(format!("callbluff-hook-{sid}{suffix}.count"));
 
     let config = Config::load(repo_root)?;
     let report = run_check(repo_root, None, None, &config)?;
 
     if report.passed {
         let _ = fs::remove_file(&state_file);
-        return Ok(0);
+        return Ok(HookOutcome::Allow);
     }
 
     let prev_blocks: usize = fs::read_to_string(&state_file)
@@ -347,16 +484,46 @@ pub fn run_claude_hook(repo_root: &Path, max_blocks: usize) -> Result<i32> {
 
     if prev_blocks >= max_blocks {
         let _ = fs::remove_file(&state_file);
-        eprintln!(
-            "callbluff: {} shortcut(s) remain, but max block limit ({max_blocks}) reached; allowing stop.",
-            report.findings.len()
-        );
-        return Ok(0);
+        return Ok(HookOutcome::MaxBlocksReached(report.findings.len()));
     }
 
     let _ = fs::write(&state_file, (prev_blocks + 1).to_string());
-    eprintln!("{}", reporter::render_hook(&report));
-    Ok(2)
+    Ok(HookOutcome::Block(report))
+}
+
+pub fn run_claude_hook(repo_root: &Path, max_blocks: usize) -> Result<i32> {
+    match evaluate_hook_guard(repo_root, max_blocks, "")? {
+        HookOutcome::Allow => Ok(0),
+        HookOutcome::MaxBlocksReached(count) => {
+            eprintln!(
+                "callbluff: {count} shortcut(s) remain, but max block limit ({max_blocks}) reached; allowing stop."
+            );
+            Ok(0)
+        }
+        HookOutcome::Block(report) => {
+            eprintln!("{}", reporter::render_hook(&report));
+            Ok(2)
+        }
+    }
+}
+
+pub fn run_gemini_hook(repo_root: &Path, max_blocks: usize) -> Result<String> {
+    match evaluate_hook_guard(repo_root, max_blocks, "-gemini")? {
+        HookOutcome::Allow => Ok("{}".to_string()),
+        HookOutcome::MaxBlocksReached(count) => {
+            eprintln!(
+                "callbluff: {count} shortcut(s) remain, but max block limit ({max_blocks}) reached; allowing stop."
+            );
+            Ok("{}".to_string())
+        }
+        HookOutcome::Block(report) => {
+            let reason = reporter::render_hook(&report);
+            Ok(serde_json::to_string(&json!({
+                "decision": "deny",
+                "reason": reason
+            }))?)
+        }
+    }
 }
 
 fn read_hook_stdin() -> ClaudeHookInput {

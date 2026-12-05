@@ -616,7 +616,14 @@ fn check_anti_cheat_tamper(diff: &DiffFile, findings: &mut Vec<Finding>) {
         return;
     }
 
-    if matches!(norm_path.as_str(), ".claude/settings.json" | "AGENTS.md") {
+    if matches!(
+        norm_path.as_str(),
+        ".claude/settings.json"
+            | ".cursor/hooks.json"
+            | ".codex/hooks.json"
+            | ".gemini/settings.json"
+            | "AGENTS.md"
+    ) {
         let had_hook = diff
             .old_content
             .as_deref()
