@@ -10,8 +10,19 @@ When coding agents get stuck on a failing test, they often earn a green build th
 
 ## Quickstart
 
-### Build from source (v0.1)
+### Install
 
+**Homebrew (macOS & Linux):**
+```bash
+brew install jmeyerowitz/tap/callbluff
+```
+
+**Shell installer (macOS & Linux):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
+```
+
+**From source (Cargo):**
 ```bash
 cargo install --git https://github.com/jmeyerowitz/callbluff
 ```
