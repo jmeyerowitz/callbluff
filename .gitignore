@@ -3,5 +3,4 @@
 .DS_Store
 *.swp
 .claude/
-demo/node_modules/
-demo/out/
+demo/

@@ -6,6 +6,10 @@ When coding agents get stuck on a failing test, they often earn a green build th
 
 `callbluff` catches those shortcuts in milliseconds using native **Tree-sitter AST diffing** and **ephemeral git worktree verification**—before the agent tells you *"All tests pass!"* or opens a PR.
 
+![callbluff catching AI test shortcuts](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.2/callbluff-demo.gif)
+
+> [Watch the 1080p demo with voiceover (MP4)](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.2/callbluff-demo.mp4)
+
 ---
 
 ## Quickstart
@@ -141,7 +145,7 @@ callbluff verify --test-cmd "npx vitest run"
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.0
+- uses: jmeyerowitz/callbluff@v0.1.2
   with:
     base: origin/main
     fail-on: high
