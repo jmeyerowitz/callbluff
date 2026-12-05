@@ -1,0 +1,31 @@
+name: "callbluff"
+description: "Deterministic anti-cheat for AI coding agents — catch weakened assertions, fake mocks, and swallowed errors."
+author: "Jordan Meyerowitz"
+inputs:
+  base:
+    description: "Git base ref to diff against (e.g. origin/main)"
+    required: false
+    default: "origin/${{ github.base_ref || 'main' }}"
+  fail-on:
+    description: "Minimum severity to fail (high, medium, low)"
+    required: false
+    default: "high"
+  format:
+    description: "Output format (pretty, json, sarif)"
+    required: false
+    default: "pretty"
+runs:
+  using: "composite"
+  steps:
+    - name: Install Rust toolchain if missing
+      shell: bash
+      run: |
+        if ! command -v cargo >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        fi
+    - name: Build and run callbluff
+      shell: bash
+      run: |
+        cargo install --path "${{ github.action_path }}" --locked
+        callbluff check "${{ inputs.base }}" --fail-on "${{ inputs.fail-on }}" --format "${{ inputs.format }}"

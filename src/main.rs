@@ -1,0 +1,180 @@
+use anyhow::Result;
+use callbluff::config::Config;
+use callbluff::git::find_repo_root;
+use callbluff::hook::{init_hooks, run_claude_hook};
+use callbluff::model::Severity;
+use callbluff::reporter::{self, OutputFormat};
+use callbluff::rules::all_rules;
+use callbluff::verify::run_verify;
+use callbluff::{run_check, run_scan};
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    name = "callbluff",
+    version,
+    about = "Deterministic anti-cheat in Rust for AI coding agents"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Analyze git diff for test tampering, weakened assertions, and silent error swallowing
+    Check {
+        /// Optional git base ref (e.g. main, origin/main). Defaults to comparing against HEAD.
+        base: Option<String>,
+        /// Output format
+        #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
+        format: OutputFormat,
+        /// Minimum severity to fail with exit code 1
+        #[arg(long, value_enum)]
+        fail_on: Option<Severity>,
+    },
+    /// Scan an entire directory/repo for existing AI testing shortcuts
+    Scan {
+        /// Directory to scan (defaults to current directory)
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Output format
+        #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
+        format: OutputFormat,
+        /// Minimum severity to fail with exit code 1
+        #[arg(long, value_enum)]
+        fail_on: Option<Severity>,
+    },
+    /// Run deterministic Old-Test Replay and Prove-Red checks in a temporary git worktree
+    Verify {
+        /// Optional git base ref (defaults to HEAD)
+        base: Option<String>,
+        /// Explicit test command to run (e.g. "npx vitest run" or "pytest")
+        #[arg(long)]
+        test_cmd: Option<String>,
+        /// Output format
+        #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
+        format: OutputFormat,
+    },
+    /// Manage Claude Code and Git pre-commit hooks
+    Hook {
+        #[command(subcommand)]
+        action: HookAction,
+    },
+    /// List all built-in deterministic anti-cheat rules
+    Rules,
+}
+
+#[derive(Subcommand)]
+enum HookAction {
+    /// Install Claude Code Stop hook and/or Git pre-commit hook
+    Init {
+        /// Install Claude Code Stop hook in .claude/settings.json
+        #[arg(long)]
+        claude: bool,
+        /// Install Git pre-commit hook in .git/hooks/pre-commit
+        #[arg(long)]
+        pre_commit: bool,
+    },
+    /// Run as a Claude Code Stop hook (exits 2 with remediation instructions if bluffs found)
+    Run {
+        /// Maximum consecutive blocks per session before allowing stop
+        #[arg(long, default_value_t = 2)]
+        max_blocks: usize,
+    },
+}
+
+fn main() -> ExitCode {
+    match dispatch() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("callbluff error: {err:#}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn dispatch() -> Result<ExitCode> {
+    let cli = Cli::parse();
+    let cwd = std::env::current_dir()?;
+
+    match cli.command {
+        Commands::Check {
+            base,
+            format,
+            fail_on,
+        } => {
+            let repo_root = find_repo_root(&cwd)?;
+            let config = Config::load(&repo_root)?;
+            let report = run_check(&repo_root, base.as_deref(), fail_on, &config)?;
+            print!("{}", reporter::render(&report, format)?);
+            Ok(if report.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Commands::Scan {
+            path,
+            format,
+            fail_on,
+        } => {
+            let target = if path.is_absolute() {
+                path
+            } else {
+                cwd.join(path)
+            };
+            let config_root = find_repo_root(&target).unwrap_or_else(|_| target.clone());
+            let config = Config::load(&config_root)?;
+            let report = run_scan(&target, fail_on, &config)?;
+            print!("{}", reporter::render(&report, format)?);
+            Ok(if report.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Commands::Verify {
+            base,
+            test_cmd,
+            format,
+        } => {
+            let repo_root = find_repo_root(&cwd)?;
+            let config = Config::load(&repo_root)?;
+            let report = run_verify(&repo_root, base.as_deref(), test_cmd.as_deref(), &config)?;
+            print!("{}", reporter::render(&report, format)?);
+            Ok(if report.passed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
+        }
+        Commands::Hook { action } => match action {
+            HookAction::Init { claude, pre_commit } => {
+                let repo_root = find_repo_root(&cwd).unwrap_or(cwd);
+                let msgs = init_hooks(&repo_root, claude, pre_commit)?;
+                for m in msgs {
+                    println!("{m}");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            HookAction::Run { max_blocks } => {
+                let repo_root = find_repo_root(&cwd)?;
+                let code = run_claude_hook(&repo_root, max_blocks)?;
+                Ok(ExitCode::from(code as u8))
+            }
+        },
+        Commands::Rules => {
+            println!("Built-in callbluff rules:\n");
+            for r in all_rules() {
+                println!(
+                    "  {:<22} {:<8} [{:<11}] {}",
+                    r.id, r.default_severity, r.scope, r.description
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
