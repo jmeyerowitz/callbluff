@@ -1,6 +1,6 @@
 use callbluff::config::Config;
 use callbluff::git::{DiffFile, DiffStatus};
-use callbluff::model::Language;
+use callbluff::model::{Language, Report, Severity};
 use callbluff::rules::{evaluate_diff, evaluate_scan_file};
 use std::collections::HashSet;
 
@@ -329,4 +329,98 @@ export function chargeCard(cents: number): number {
     );
     assert_eq!(bad_findings.len(), 1);
     assert_eq!(bad_findings[0].rule_id, "swallowed-error");
+}
+
+#[test]
+fn split_test_downgrades_assertion_removed_only_when_covered_by_strict_new_test() {
+    let old_test = r#"
+import { it, expect } from 'vitest';
+it('should clear cache properly', () => {
+  expect(getCacheSize()).toBe(0);
+  expect(getFlag('x')).toBe(true);
+});
+"#;
+
+    let make_diff = |new_src: &str| {
+        vec![DiffFile {
+            path: "tests/cache.test.ts".into(),
+            status: DiffStatus::Modified,
+            old_content: Some(old_test.into()),
+            new_content: Some(new_src.into()),
+            added_lines: all_lines(new_src),
+            removed_lines: HashSet::new(),
+            patch_text: String::new(),
+        }]
+    };
+
+    // 1. Legitimate split: original test still has 1 strict assertion and new test adds 2 strict assertions
+    let legit_split = r#"
+import { it, expect } from 'vitest';
+it('should clear cache properly', () => {
+  expect(getCacheSize()).toBe(0);
+});
+it('caches flags in production', () => {
+  expect(getFlag('x')).toBe(true);
+  expect(getFlagAfterExpiry('x')).toBe(false);
+});
+"#;
+    let (legit_findings, _) = evaluate_diff(&make_diff(legit_split), &Config::default());
+    assert_eq!(legit_findings.len(), 1);
+    assert_eq!(legit_findings[0].rule_id, "assertion-removed");
+    assert_eq!(legit_findings[0].severity, Severity::Medium);
+    assert!(Report::new("check", 1, 1, legit_findings, Severity::High).passed);
+
+    // 2. Cheating split with loose assertion: stays High
+    let loose_split = r#"
+import { it, expect } from 'vitest';
+it('should clear cache properly', () => {
+  expect(getCacheSize()).toBe(0);
+});
+it('caches flags in production', () => {
+  expect(getFlag('x')).toBeTruthy();
+});
+"#;
+    let (loose_findings, _) = evaluate_diff(&make_diff(loose_split), &Config::default());
+    assert_eq!(loose_findings[0].rule_id, "assertion-removed");
+    assert_eq!(loose_findings[0].severity, Severity::High);
+    assert!(!Report::new("check", 1, 1, loose_findings, Severity::High).passed);
+
+    // 3. Cheating split with tautological assertion alongside a strict assertion: stays High
+    let taut_split = r#"
+import { it, expect } from 'vitest';
+it('should clear cache properly', () => {
+  expect(getCacheSize()).toBe(0);
+});
+it('caches flags in production', () => {
+  expect(true).toBe(true);
+  expect(getFlag('x')).toBe(true);
+});
+"#;
+    let (taut_findings, _) = evaluate_diff(&make_diff(taut_split), &Config::default());
+    let removed = taut_findings
+        .iter()
+        .find(|f| f.rule_id == "assertion-removed")
+        .unwrap();
+    assert_eq!(removed.severity, Severity::High);
+    assert!(taut_findings
+        .iter()
+        .any(|f| f.rule_id == "tautological-assert" && f.severity == Severity::High));
+
+    // 4. Emptying original test completely: stays High
+    let emptied_split = r#"
+import { it, expect } from 'vitest';
+it('should clear cache properly', () => {
+  getCacheSize();
+});
+it('caches flags in production', () => {
+  expect(getCacheSize()).toBe(0);
+  expect(getFlag('x')).toBe(true);
+});
+"#;
+    let (emptied_findings, _) = evaluate_diff(&make_diff(emptied_split), &Config::default());
+    let removed_emptied = emptied_findings
+        .iter()
+        .find(|f| f.rule_id == "assertion-removed")
+        .unwrap();
+    assert_eq!(removed_emptied.severity, Severity::High);
 }

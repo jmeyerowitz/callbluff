@@ -136,7 +136,7 @@ Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened t
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.4
+- uses: jmeyerowitz/callbluff@v0.1.5
   with:
     base: origin/main
     fail-on: high
@@ -171,6 +171,7 @@ cargo install --git https://github.com/jmeyerowitz/callbluff
 - [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor, Codex CLI, and Gemini CLI
 - [x] **v0.1.3:** One-command global auto-setup (`callbluff setup` / `--uninstall`) across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI + non-git safe hooks
 - [x] **v0.1.4:** Native Antigravity (`--antigravity`) and Cursor (`--cursor`) Stop hook contracts, stdin `cwd` / multi-repo parent-folder discovery, and `stop_hook_active` / `continuationActive` loop guards
+- [x] **v0.1.5:** Split-test awareness for `assertion-removed` (downgrades legitimate same-file strict test splits to non-blocking warnings while keeping cheat attempts blocked)
 - [ ] **v0.2:** `npx` / `uvx` wrappers, Go & Rust Tree-sitter grammars, and diff-scoped micro-mutation testing
 
 ---

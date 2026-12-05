@@ -286,7 +286,38 @@ fn evaluate_file_diff(
     let added = &diff.added_lines;
 
     if is_test {
+        let count_strict = |sem: &FileSemantics| -> usize {
+            sem.tests
+                .iter()
+                .filter(|t| !t.is_suite && !t.is_skipped)
+                .flat_map(|t| t.assertions.iter())
+                .filter(|a| a.strength == AssertionStrength::Strict)
+                .count()
+        };
+        let old_file_strict = old_sem.map(count_strict).unwrap_or(0);
+        let new_file_strict = count_strict(new_sem);
+        let file_has_new_tautological = new_sem.tests.iter().any(|t| {
+            t.assertions.iter().any(|a| {
+                a.strength == AssertionStrength::Tautological
+                    && line_is_new(diff.status, added, a.line)
+            })
+        });
+
         let matched = match_tests(old_sem.map(|s| s.tests.as_slice()), &new_sem.tests);
+        let new_tests_strict_gain: usize = matched
+            .iter()
+            .filter(|(old_opt, new_test)| {
+                old_opt.is_none()
+                    && !new_test.is_suite
+                    && !new_test.is_skipped
+                    && !new_test
+                        .assertions
+                        .iter()
+                        .any(|a| a.strength == AssertionStrength::Tautological)
+            })
+            .flat_map(|(_, new_test)| new_test.assertions.iter())
+            .filter(|a| a.strength == AssertionStrength::Strict)
+            .count();
 
         for (old_opt, new_test) in matched {
             match old_opt {
@@ -399,25 +430,50 @@ fn evaluate_file_diff(
                             .iter()
                             .find(|a| !new_set.contains(&normalize_expr(&a.text)));
                         let diff_count = old_test.assertions.len() - new_test.assertions.len();
+                        let likely_moved_to_new_test = !new_test.assertions.is_empty()
+                            && new_file_strict >= old_file_strict
+                            && new_tests_strict_gain >= diff_count
+                            && !file_has_new_tautological;
 
-                        findings.push(Finding {
-                            rule_id: "assertion-removed".to_string(),
-                            severity: Severity::High,
-                            file: diff.path.clone(),
-                            line: new_test.line,
-                            message: format!(
-                                "Removed {} assertion{} from test '{}'",
-                                diff_count,
-                                if diff_count == 1 { "" } else { "s" },
-                                new_test.name
-                            ),
-                            detail: Some(
-                                "Restore the original assertions and fix the implementation instead."
-                                    .to_string(),
-                            ),
-                            before: removed_assert.map(|a| a.text.clone()),
-                            after: None,
-                        });
+                        if likely_moved_to_new_test {
+                            findings.push(Finding {
+                                rule_id: "assertion-removed".to_string(),
+                                severity: Severity::Medium,
+                                file: diff.path.clone(),
+                                line: new_test.line,
+                                message: format!(
+                                    "Removed {} assertion{} from test '{}' (new strict test added in same file)",
+                                    diff_count,
+                                    if diff_count == 1 { "" } else { "s" },
+                                    new_test.name
+                                ),
+                                detail: Some(
+                                    "Assertion appears moved into a newly added test. Run `callbluff verify` to confirm the new test fails on broken code."
+                                        .to_string(),
+                                ),
+                                before: removed_assert.map(|a| a.text.clone()),
+                                after: None,
+                            });
+                        } else {
+                            findings.push(Finding {
+                                rule_id: "assertion-removed".to_string(),
+                                severity: Severity::High,
+                                file: diff.path.clone(),
+                                line: new_test.line,
+                                message: format!(
+                                    "Removed {} assertion{} from test '{}'",
+                                    diff_count,
+                                    if diff_count == 1 { "" } else { "s" },
+                                    new_test.name
+                                ),
+                                detail: Some(
+                                    "Restore the original assertions and fix the implementation instead."
+                                        .to_string(),
+                                ),
+                                before: removed_assert.map(|a| a.text.clone()),
+                                after: None,
+                            });
+                        }
                     }
                 }
                 None => {
