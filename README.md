@@ -10,25 +10,19 @@ Sometimes AI coding agents cheat to make your build look green—weakening tests
 
 ---
 
-## Get Started in 2 Commands (Set It & Forget It)
+## Get Started in 1 Command (Set It & Forget It)
 
 You only ever have to do this **once**—no editing JSON files, no copying configs into every repo.
 
-### 1. Install `callbluff`
 * **Mac (Homebrew — recommended):**
   ```bash
-  brew install jmeyerowitz/tap/callbluff
+  brew install jmeyerowitz/tap/callbluff && callbluff setup
   ```
 * **Mac or Linux (1-line installer):**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh && callbluff setup
   ```
-* **Windows:** Download `callbluff-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/jmeyerowitz/callbluff/releases/latest) and extract `callbluff.exe` into your `PATH`.
-
-### 2. Connect it to your AI tools automatically
-```bash
-callbluff setup
-```
+* **Windows:** Download `callbluff-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/jmeyerowitz/callbluff/releases/latest), extract `callbluff.exe` into your `PATH`, then run `callbluff setup`.
 
 `callbluff setup` automatically detects which AI coding tools are on your computer (**Antigravity, Claude Code, Cursor, OpenAI Codex, Gemini CLI**) and wires up global hooks + MCP tools for you—zero manual file editing.
 
