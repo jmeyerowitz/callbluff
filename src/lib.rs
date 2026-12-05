@@ -2,6 +2,7 @@ pub mod ast;
 pub mod config;
 pub mod git;
 pub mod hook;
+pub mod mcp;
 pub mod model;
 pub mod reporter;
 pub mod rules;

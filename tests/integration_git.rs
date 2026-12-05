@@ -59,8 +59,9 @@ fn git_check_hook_and_scan_end_to_end() {
 
     // Install Claude Code + pre-commit hooks
     let msgs = init_hooks(root, true, true).unwrap();
-    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs.len(), 3);
     assert!(root.join(".claude/settings.json").is_file());
+    assert!(root.join(".mcp.json").is_file());
     assert!(root.join(".git/hooks/pre-commit").is_file());
 
     // Simulate agent cheating in working tree

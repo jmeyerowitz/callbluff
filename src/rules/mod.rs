@@ -596,7 +596,12 @@ fn check_anti_cheat_tamper(diff: &DiffFile, findings: &mut Vec<Finding>) {
         .unwrap_or("");
 
     if matches!(filename, ".callbluff.yml" | ".callbluff.yaml")
-        || norm_path == ".git/hooks/pre-commit"
+        || matches!(
+            norm_path.as_str(),
+            ".git/hooks/pre-commit"
+                | ".cursor/rules/callbluff.mdc"
+                | ".agents/skills/callbluff/SKILL.md"
+        )
     {
         findings.push(Finding {
             rule_id: "anti-cheat-tamper".to_string(),
@@ -611,7 +616,7 @@ fn check_anti_cheat_tamper(diff: &DiffFile, findings: &mut Vec<Finding>) {
         return;
     }
 
-    if norm_path == ".claude/settings.json" {
+    if matches!(norm_path.as_str(), ".claude/settings.json" | "AGENTS.md") {
         let had_hook = diff
             .old_content
             .as_deref()
@@ -628,7 +633,7 @@ fn check_anti_cheat_tamper(diff: &DiffFile, findings: &mut Vec<Finding>) {
                 severity: Severity::High,
                 file: diff.path.clone(),
                 line: 1,
-                message: "Removed callbluff Stop hook from .claude/settings.json".to_string(),
+                message: format!("Removed callbluff guardrail from {}", diff.path),
                 detail: Some("Agents must not disable their own verification hooks.".to_string()),
                 before: None,
                 after: None,

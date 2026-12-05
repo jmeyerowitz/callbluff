@@ -1,7 +1,8 @@
 use anyhow::Result;
 use callbluff::config::Config;
 use callbluff::git::find_repo_root;
-use callbluff::hook::{init_hooks, run_claude_hook};
+use callbluff::hook::{init_harness_hooks, run_claude_hook, HookTargets};
+use callbluff::mcp::serve_stdio;
 use callbluff::model::Severity;
 use callbluff::reporter::{self, OutputFormat};
 use callbluff::rules::all_rules;
@@ -58,25 +59,39 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
         format: OutputFormat,
     },
-    /// Manage Claude Code and Git pre-commit hooks
+    /// Manage AI harness hooks, rules, and MCP configs (Claude Code, Cursor, Codex, Antigravity)
     Hook {
         #[command(subcommand)]
         action: HookAction,
     },
+    /// Start the built-in stdio MCP server (for Claude Code, Cursor, Codex, Antigravity)
+    Mcp,
     /// List all built-in deterministic anti-cheat rules
     Rules,
 }
 
 #[derive(Subcommand)]
 enum HookAction {
-    /// Install Claude Code Stop hook and/or Git pre-commit hook
+    /// Install hooks, rules, and MCP configs for your AI coding harness
     Init {
-        /// Install Claude Code Stop hook in .claude/settings.json
+        /// Install Claude Code Stop hook (.claude/settings.json) and MCP (.mcp.json)
         #[arg(long)]
         claude: bool,
+        /// Install Cursor MCP (.cursor/mcp.json) and always-apply rule (.cursor/rules/callbluff.mdc)
+        #[arg(long)]
+        cursor: bool,
+        /// Install OpenAI Codex MCP (.codex/config.toml) and AGENTS.md rule
+        #[arg(long)]
+        codex: bool,
+        /// Install Antigravity workspace skill (.agents/skills/callbluff/SKILL.md)
+        #[arg(long)]
+        antigravity: bool,
         /// Install Git pre-commit hook in .git/hooks/pre-commit
         #[arg(long)]
         pre_commit: bool,
+        /// Install all harnesses (Claude Code, Cursor, Codex, Antigravity, and pre-commit)
+        #[arg(long)]
+        all: bool,
     },
     /// Run as a Claude Code Stop hook (exits 2 with remediation instructions if bluffs found)
     Run {
@@ -152,9 +167,33 @@ fn dispatch() -> Result<ExitCode> {
             })
         }
         Commands::Hook { action } => match action {
-            HookAction::Init { claude, pre_commit } => {
+            HookAction::Init {
+                claude,
+                cursor,
+                codex,
+                antigravity,
+                pre_commit,
+                all,
+            } => {
                 let repo_root = find_repo_root(&cwd).unwrap_or(cwd);
-                let msgs = init_hooks(&repo_root, claude, pre_commit)?;
+                let targets = if all {
+                    HookTargets {
+                        claude: true,
+                        cursor: true,
+                        codex: true,
+                        antigravity: true,
+                        pre_commit: true,
+                    }
+                } else {
+                    HookTargets {
+                        claude,
+                        cursor,
+                        codex,
+                        antigravity,
+                        pre_commit,
+                    }
+                };
+                let msgs = init_harness_hooks(&repo_root, targets)?;
                 for m in msgs {
                     println!("{m}");
                 }
@@ -166,6 +205,10 @@ fn dispatch() -> Result<ExitCode> {
                 Ok(ExitCode::from(code as u8))
             }
         },
+        Commands::Mcp => {
+            serve_stdio(&cwd)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::Rules => {
             println!("Built-in callbluff rules:\n");
             for r in all_rules() {
