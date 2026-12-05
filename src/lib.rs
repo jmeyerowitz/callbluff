@@ -6,6 +6,7 @@ pub mod mcp;
 pub mod model;
 pub mod reporter;
 pub mod rules;
+pub mod setup;
 pub mod verify;
 
 use crate::ast::detect_language;

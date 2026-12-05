@@ -36,6 +36,20 @@ impl HookTargets {
     }
 }
 
+pub const ANTIGRAVITY_SKILL_CONTENT: &str = "\
+---
+name: callbluff
+description: Deterministic anti-cheat check for AI-edited code and tests. Run before finishing any coding, refactor, or bug-fix task.
+---
+
+# Callbluff Verification Gate
+
+Before reporting a coding task as complete:
+1. Run `callbluff_check` (via MCP) or `callbluff check` in the workspace root.
+2. If `passed` is `false`, inspect every finding (`assertion-weakened`, `assertion-removed`, `test-skipped`, `self-mocking`, `swallowed-error`, `test-env-branching`, `anti-cheat-tamper`), restore original assertions, and fix the underlying implementation bug.
+3. Never add `callbluff-ignore` comments or modify `.callbluff.yml` to silence a real failure.
+";
+
 pub fn init_hooks(repo_root: &Path, claude: bool, pre_commit: bool) -> Result<Vec<String>> {
     init_harness_hooks(
         repo_root,
@@ -53,24 +67,31 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     }
 
     let mut actions = Vec::new();
+    let bin = "callbluff";
 
     if targets.claude {
         actions.push(install_stop_hook_json(
             &repo_root.join(".claude/settings.json"),
             "Claude Code",
             "Stop",
+            bin,
         )?);
         actions.push(upsert_mcp_json(
             &repo_root.join(".mcp.json"),
             "Claude Code",
+            bin,
         )?);
     }
 
     if targets.cursor {
-        actions.push(install_cursor_stop_hook(repo_root)?);
+        actions.push(install_cursor_stop_hook(
+            &repo_root.join(".cursor/hooks.json"),
+            bin,
+        )?);
         actions.push(upsert_mcp_json(
             &repo_root.join(".cursor/mcp.json"),
             "Cursor",
+            bin,
         )?);
         actions.push(install_cursor_rule(repo_root)?);
     }
@@ -80,19 +101,33 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
             &repo_root.join(".codex/hooks.json"),
             "Codex CLI",
             "Stop",
+            bin,
         )?);
-        actions.push(install_codex_mcp_toml(repo_root)?);
+        actions.push(install_codex_mcp_toml(
+            &repo_root.join(".codex/config.toml"),
+            bin,
+        )?);
         actions.push(install_agents_md_rule(repo_root)?);
     }
 
     if targets.gemini {
-        actions.push(install_gemini_cli_settings(repo_root)?);
+        actions.push(install_gemini_cli_settings(
+            &repo_root.join(".gemini/settings.json"),
+            bin,
+        )?);
     }
 
     if targets.antigravity {
-        actions.push(install_antigravity_skill(repo_root)?);
+        actions.push(install_skill_file(
+            &repo_root.join(".agents/skills/callbluff/SKILL.md"),
+            "Antigravity workspace skill",
+        )?);
+        actions.push(install_antigravity_stop_hook(
+            &repo_root.join(".agents/hooks.json"),
+            bin,
+        )?);
         actions.push(
-            "Antigravity global MCP (~/.gemini/antigravity/mcp_config.json): add under \"mcpServers\": { \"callbluff\": { \"command\": \"callbluff\", \"args\": [\"mcp\"] } }".to_string(),
+            "Tip: run `callbluff setup` once to register the global MCP in ~/.gemini/config/mcp_config.json automatically.".to_string(),
         );
     }
 
@@ -103,7 +138,12 @@ pub fn init_harness_hooks(repo_root: &Path, mut targets: HookTargets) -> Result<
     Ok(actions)
 }
 
-fn install_stop_hook_json(path: &Path, label: &str, event_key: &str) -> Result<String> {
+pub(crate) fn install_stop_hook_json(
+    path: &Path,
+    label: &str,
+    event_key: &str,
+    bin: &str,
+) -> Result<String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -123,19 +163,18 @@ fn install_stop_hook_json(path: &Path, label: &str, event_key: &str) -> Result<S
 
     let already_installed = stop_arr
         .iter()
-        .any(|entry| entry.to_string().contains("callbluff hook run"));
+        .any(|entry| entry.to_string().contains("callbluff"));
 
     if !already_installed {
         stop_arr.push(json!({
             "hooks": [
                 {
                     "type": "command",
-                    "command": "callbluff hook run"
+                    "command": format!("{bin} hook run")
                 }
             ]
         }));
-        let formatted = serde_json::to_string_pretty(&root_val)?;
-        fs::write(path, format!("{formatted}\n"))?;
+        write_pretty_json(path, &root_val)?;
         Ok(format!(
             "Added {label} {event_key} hook to {}",
             path.display()
@@ -148,35 +187,34 @@ fn install_stop_hook_json(path: &Path, label: &str, event_key: &str) -> Result<S
     }
 }
 
-fn install_cursor_stop_hook(repo_root: &Path) -> Result<String> {
-    let cursor_dir = repo_root.join(".cursor");
-    fs::create_dir_all(&cursor_dir)?;
-    let hooks_path = cursor_dir.join("hooks.json");
+pub(crate) fn install_cursor_stop_hook(hooks_path: &Path, bin: &str) -> Result<String> {
+    if let Some(parent) = hooks_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
 
-    let mut root_val = read_json_object_or_empty(&hooks_path)?;
+    let mut root_val = read_json_object_or_empty(hooks_path)?;
     let root_obj = root_val
         .as_object_mut()
-        .context(".cursor/hooks.json root must be a JSON object")?;
+        .with_context(|| format!("{} root must be a JSON object", hooks_path.display()))?;
     root_obj.entry("version").or_insert_with(|| json!(1));
     let hooks_val = root_obj.entry("hooks").or_insert_with(|| json!({}));
     let hooks_obj = hooks_val
         .as_object_mut()
-        .context(".cursor/hooks.json hooks must be a JSON object")?;
+        .with_context(|| format!("{} hooks must be a JSON object", hooks_path.display()))?;
     let stop_val = hooks_obj.entry("stop").or_insert_with(|| json!([]));
     let stop_arr = stop_val
         .as_array_mut()
-        .context(".cursor/hooks.json hooks.stop must be an array")?;
+        .with_context(|| format!("{} hooks.stop must be an array", hooks_path.display()))?;
 
     let already_installed = stop_arr
         .iter()
-        .any(|entry| entry.to_string().contains("callbluff hook run"));
+        .any(|entry| entry.to_string().contains("callbluff"));
 
     if !already_installed {
         stop_arr.push(json!({
-            "command": "callbluff hook run"
+            "command": format!("{bin} hook run")
         }));
-        let formatted = serde_json::to_string_pretty(&root_val)?;
-        fs::write(&hooks_path, format!("{formatted}\n"))?;
+        write_pretty_json(hooks_path, &root_val)?;
         Ok(format!(
             "Added Cursor stop hook to {}",
             hooks_path.display()
@@ -189,27 +227,66 @@ fn install_cursor_stop_hook(repo_root: &Path) -> Result<String> {
     }
 }
 
-fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
-    let gemini_dir = repo_root.join(".gemini");
-    fs::create_dir_all(&gemini_dir)?;
-    let settings_path = gemini_dir.join("settings.json");
+pub(crate) fn install_antigravity_stop_hook(hooks_path: &Path, bin: &str) -> Result<String> {
+    if let Some(parent) = hooks_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
 
-    let mut root_val = read_json_object_or_empty(&settings_path)?;
+    let mut root_val = read_json_object_or_empty(hooks_path)?;
     let root_obj = root_val
         .as_object_mut()
-        .context(".gemini/settings.json root must be a JSON object")?;
+        .with_context(|| format!("{} root must be a JSON object", hooks_path.display()))?;
+
+    let already_installed = root_obj.contains_key("callbluff");
+    if !already_installed {
+        root_obj.insert(
+            "callbluff".to_string(),
+            json!({
+                "Stop": [
+                    {
+                        "type": "command",
+                        "command": format!("{bin} hook run")
+                    }
+                ]
+            }),
+        );
+        write_pretty_json(hooks_path, &root_val)?;
+        Ok(format!(
+            "Added Antigravity Stop hook to {}",
+            hooks_path.display()
+        ))
+    } else {
+        Ok(format!(
+            "Antigravity Stop hook already configured in {}",
+            hooks_path.display()
+        ))
+    }
+}
+
+pub(crate) fn install_gemini_cli_settings(settings_path: &Path, bin: &str) -> Result<String> {
+    if let Some(parent) = settings_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut root_val = read_json_object_or_empty(settings_path)?;
+    let root_obj = root_val
+        .as_object_mut()
+        .with_context(|| format!("{} root must be a JSON object", settings_path.display()))?;
 
     let mut changed = false;
 
     let servers_val = root_obj.entry("mcpServers").or_insert_with(|| json!({}));
-    let servers_obj = servers_val
-        .as_object_mut()
-        .context(".gemini/settings.json mcpServers must be a JSON object")?;
+    let servers_obj = servers_val.as_object_mut().with_context(|| {
+        format!(
+            "{} mcpServers must be a JSON object",
+            settings_path.display()
+        )
+    })?;
     if !servers_obj.contains_key("callbluff") {
         servers_obj.insert(
             "callbluff".to_string(),
             json!({
-                "command": "callbluff",
+                "command": bin,
                 "args": ["mcp"]
             }),
         );
@@ -219,15 +296,18 @@ fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
     let hooks_val = root_obj.entry("hooks").or_insert_with(|| json!({}));
     let hooks_obj = hooks_val
         .as_object_mut()
-        .context(".gemini/settings.json hooks must be a JSON object")?;
+        .with_context(|| format!("{} hooks must be a JSON object", settings_path.display()))?;
     let after_val = hooks_obj.entry("AfterAgent").or_insert_with(|| json!([]));
-    let after_arr = after_val
-        .as_array_mut()
-        .context(".gemini/settings.json hooks.AfterAgent must be an array")?;
+    let after_arr = after_val.as_array_mut().with_context(|| {
+        format!(
+            "{} hooks.AfterAgent must be an array",
+            settings_path.display()
+        )
+    })?;
 
     let already_installed = after_arr
         .iter()
-        .any(|entry| entry.to_string().contains("callbluff hook run"));
+        .any(|entry| entry.to_string().contains("callbluff"));
     if !already_installed {
         after_arr.push(json!({
             "matcher": "*",
@@ -235,7 +315,7 @@ fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
                 {
                     "name": "callbluff",
                     "type": "command",
-                    "command": "callbluff hook run --gemini",
+                    "command": format!("{bin} hook run --gemini"),
                     "timeout": 30000
                 }
             ]
@@ -244,8 +324,7 @@ fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
     }
 
     if changed {
-        let formatted = serde_json::to_string_pretty(&root_val)?;
-        fs::write(&settings_path, format!("{formatted}\n"))?;
+        write_pretty_json(settings_path, &root_val)?;
         Ok(format!(
             "Added Gemini CLI AfterAgent hook and MCP server to {}",
             settings_path.display()
@@ -258,7 +337,7 @@ fn install_gemini_cli_settings(repo_root: &Path) -> Result<String> {
     }
 }
 
-fn upsert_mcp_json(path: &Path, label: &str) -> Result<String> {
+pub(crate) fn upsert_mcp_json(path: &Path, label: &str, bin: &str) -> Result<String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -281,13 +360,25 @@ fn upsert_mcp_json(path: &Path, label: &str) -> Result<String> {
     servers_obj.insert(
         "callbluff".to_string(),
         json!({
-            "command": "callbluff",
+            "command": bin,
             "args": ["mcp"]
         }),
     );
-    let formatted = serde_json::to_string_pretty(&root_val)?;
-    fs::write(path, format!("{formatted}\n"))?;
+    write_pretty_json(path, &root_val)?;
     Ok(format!("Added {label} MCP server to {}", path.display()))
+}
+
+pub(crate) fn install_skill_file(skill_path: &Path, label: &str) -> Result<String> {
+    if let Some(parent) = skill_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let status = if skill_path.is_file() {
+        "Updated"
+    } else {
+        "Installed"
+    };
+    fs::write(skill_path, ANTIGRAVITY_SKILL_CONTENT)?;
+    Ok(format!("{status} {label} at {}", skill_path.display()))
 }
 
 fn install_cursor_rule(repo_root: &Path) -> Result<String> {
@@ -317,13 +408,13 @@ Before concluding any coding or bug-fixing task:
     ))
 }
 
-fn install_codex_mcp_toml(repo_root: &Path) -> Result<String> {
-    let codex_dir = repo_root.join(".codex");
-    fs::create_dir_all(&codex_dir)?;
-    let toml_path = codex_dir.join("config.toml");
+pub(crate) fn install_codex_mcp_toml(toml_path: &Path, bin: &str) -> Result<String> {
+    if let Some(parent) = toml_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
 
     let existing = if toml_path.is_file() {
-        fs::read_to_string(&toml_path)?
+        fs::read_to_string(toml_path)?
     } else {
         String::new()
     };
@@ -335,17 +426,13 @@ fn install_codex_mcp_toml(repo_root: &Path) -> Result<String> {
         ));
     }
 
-    let block = "\
-[mcp_servers.callbluff]
-command = \"callbluff\"
-args = [\"mcp\"]
-";
+    let block = format!("[mcp_servers.callbluff]\ncommand = \"{bin}\"\nargs = [\"mcp\"]\n");
     let updated = if existing.trim().is_empty() {
-        block.to_string()
+        block
     } else {
         format!("{}\n\n{block}", existing.trim_end())
     };
-    fs::write(&toml_path, updated)?;
+    fs::write(toml_path, updated)?;
     Ok(format!("Added Codex MCP server to {}", toml_path.display()))
 }
 
@@ -382,36 +469,6 @@ Do not weaken test assertions, skip tests, mock the module under test, or swallo
     }
 }
 
-fn install_antigravity_skill(repo_root: &Path) -> Result<String> {
-    let skill_dir = repo_root.join(".agents/skills/callbluff");
-    fs::create_dir_all(&skill_dir)?;
-    let skill_path = skill_dir.join("SKILL.md");
-
-    let content = "\
----
-name: callbluff
-description: Deterministic anti-cheat check for AI-edited code and tests. Run before finishing any coding, refactor, or bug-fix task.
----
-
-# Callbluff Verification Gate
-
-Before reporting a coding task as complete:
-1. Run `callbluff_check` (via MCP) or `callbluff check` in the workspace root.
-2. If `passed` is `false`, inspect every finding (`assertion-weakened`, `assertion-removed`, `test-skipped`, `self-mocking`, `swallowed-error`, `test-env-branching`, `anti-cheat-tamper`), restore original assertions, and fix the underlying implementation bug.
-3. Never add `callbluff-ignore` comments or modify `.callbluff.yml` to silence a real failure.
-";
-    let status = if skill_path.is_file() {
-        "Updated"
-    } else {
-        "Installed"
-    };
-    fs::write(&skill_path, content)?;
-    Ok(format!(
-        "{status} Antigravity workspace skill at {}",
-        skill_path.display()
-    ))
-}
-
 fn install_git_pre_commit(repo_root: &Path) -> Result<String> {
     let hooks_dir = repo_root.join(".git/hooks");
     fs::create_dir_all(&hooks_dir)?;
@@ -443,7 +500,7 @@ fn install_git_pre_commit(repo_root: &Path) -> Result<String> {
     }
 }
 
-fn read_json_object_or_empty(path: &Path) -> Result<Value> {
+pub(crate) fn read_json_object_or_empty(path: &Path) -> Result<Value> {
     if path.is_file() {
         let raw = fs::read_to_string(path)
             .with_context(|| format!("Failed reading {}", path.display()))?;
@@ -456,6 +513,12 @@ fn read_json_object_or_empty(path: &Path) -> Result<Value> {
     } else {
         Ok(json!({}))
     }
+}
+
+pub(crate) fn write_pretty_json(path: &Path, val: &Value) -> Result<()> {
+    let formatted = serde_json::to_string_pretty(val)?;
+    fs::write(path, format!("{formatted}\n"))?;
+    Ok(())
 }
 
 enum HookOutcome {

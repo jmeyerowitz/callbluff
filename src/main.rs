@@ -6,6 +6,7 @@ use callbluff::mcp::serve_stdio;
 use callbluff::model::Severity;
 use callbluff::reporter::{self, OutputFormat};
 use callbluff::rules::all_rules;
+use callbluff::setup::{run_setup, SetupOptions};
 use callbluff::verify::run_verify;
 use callbluff::{run_check, run_scan};
 use clap::{Parser, Subcommand};
@@ -58,6 +59,15 @@ enum Commands {
         /// Output format
         #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
         format: OutputFormat,
+    },
+    /// Auto-configure callbluff globally for all detected AI tools (Antigravity, Claude Code, Cursor, Codex, Gemini)
+    Setup {
+        /// Remove global callbluff hooks, skills, and MCP entries
+        #[arg(long)]
+        uninstall: bool,
+        /// Pre-configure all supported AI tools even if their config directory doesn't exist yet
+        #[arg(long)]
+        all: bool,
     },
     /// Manage AI harness hooks, rules, and MCP configs (Claude Code, Cursor, Codex, Gemini CLI, Antigravity)
     Hook {
@@ -172,6 +182,18 @@ fn dispatch() -> Result<ExitCode> {
                 ExitCode::from(1)
             })
         }
+        Commands::Setup { uninstall, all } => {
+            let msgs = run_setup(&SetupOptions {
+                uninstall,
+                all,
+                home_override: None,
+                bin_override: None,
+            })?;
+            for m in msgs {
+                println!("{m}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::Hook { action } => match action {
             HookAction::Init {
                 claude,
@@ -209,7 +231,12 @@ fn dispatch() -> Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
             HookAction::Run { max_blocks, gemini } => {
-                let repo_root = find_repo_root(&cwd)?;
+                let Ok(repo_root) = find_repo_root(&cwd) else {
+                    if gemini {
+                        println!("{{}}");
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                };
                 if gemini {
                     let payload = run_gemini_hook(&repo_root, max_blocks)?;
                     println!("{payload}");

@@ -1,50 +1,64 @@
 # callbluff
 
-**Call your AI agent's bluff.** Deterministic, zero-LLM-cost anti-cheat in Rust for AI coding agents.
+**Call your AI agent's bluff.** Stop AI coding tools from faking green tests.
 
-When coding agents get stuck on a failing test, they often earn a green build the easy way: weakening `toBe(...)` into `toBeTruthy()`, mocking the module under test, adding `.skip`, swallowing exceptions in `catch {}`, or slipping in `@ts-ignore`.
+Sometimes AI coding agents cheat to make your build look green—weakening tests, adding `expect(true).toBe(true)`, skipping failing tests, or hiding errors in empty `catch {}` blocks. **`callbluff`** catches those shortcuts in milliseconds—no API keys, no extra AI cost, and once you run `callbluff setup`, it works **automatically across every project on your computer**.
 
-`callbluff` catches those shortcuts in milliseconds using native **Tree-sitter AST diffing** and **ephemeral git worktree verification**—before the agent tells you *"All tests pass!"* or opens a PR.
+![callbluff catching AI test shortcuts](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.3/callbluff-demo.gif)
 
-![callbluff catching AI test shortcuts](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.2/callbluff-demo.gif)
-
-> [Watch the 1080p demo with voiceover (MP4)](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.2/callbluff-demo.mp4)
+> [Watch the 1080p demo with voiceover (MP4)](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.3/callbluff-demo.mp4)
 
 ---
 
-## Quickstart
+## Get Started in 2 Commands (Set It & Forget It)
 
-### Install
+You only ever have to do this **once**—no editing JSON files, no copying configs into every repo.
 
-**Homebrew (macOS & Linux):**
+### 1. Install `callbluff`
+* **Mac (Homebrew — recommended):**
+  ```bash
+  brew install jmeyerowitz/tap/callbluff
+  ```
+* **Mac or Linux (1-line installer):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
+  ```
+* **Windows:** Download `callbluff-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/jmeyerowitz/callbluff/releases/latest) and extract `callbluff.exe` into your `PATH`.
+
+### 2. Connect it to your AI tools automatically
 ```bash
-brew install jmeyerowitz/tap/callbluff
+callbluff setup
 ```
 
-**Shell installer (macOS & Linux):**
-```bash
-curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
-```
+`callbluff setup` automatically detects which AI coding tools are on your computer (**Antigravity, Claude Code, Cursor, OpenAI Codex, Gemini CLI**) and wires up global hooks + MCP tools for you—zero manual file editing.
 
-**From source (Cargo):**
-```bash
-cargo install --git https://github.com/jmeyerowitz/callbluff
-```
+From that moment on, every time your AI finishes editing code in **any** project, `callbluff` checks its work automatically before it stops. Want to undo it later? Run `callbluff setup --uninstall`.
 
-### Run it right now on any repo
+---
 
-```bash
-# Scan an existing repo for AI testing shortcuts
-callbluff scan
+## Easiest Way (Copy-Paste Prompt for Vibe Coders)
 
-# Check your current git diff (staged, unstaged, and untracked files)
-callbluff check
+Prefer not to touch the terminal yourself? **Paste this prompt straight into Antigravity, Cursor, Claude Code, Codex, or Gemini:**
 
-# Check a branch against main in CI
-callbluff check origin/main --format sarif
-```
+> Install `callbluff` on my machine (`brew install jmeyerowitz/tap/callbluff` on Mac, or `curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh` on Mac/Linux), run `callbluff setup` so it protects all my projects automatically, and then run `callbluff scan` here to tell me if there are any fake tests or hidden errors.
 
-Example output when an agent tries to fake green:
+---
+
+## The 3 Commands Explained (`check`, `scan`, `verify`)
+
+### `callbluff check` — Catch shortcuts in what your AI *just* changed
+* **What it does:** Compares *before vs. after* on the files your AI just touched and flags deleted assertions, weakened checks, fake mocks, or swallowed errors.
+* **When to use it:** **You don’t have to remember**—after `callbluff setup`, your AI tool runs this automatically before finishing a task. (You can also run `callbluff check` manually in terminal anytime.)
+
+### `callbluff scan` — Health-check an existing project
+* **What it does:** Scans *every* file in a project (read-only—never edits your code) to find fake tests like `expect(true).toBe(true)` or hidden errors an AI left behind earlier.
+* **When to use it:** Run `callbluff scan` once inside an existing project when you first install `callbluff`, or anytime you want a full-project audit.
+
+### `callbluff verify` — Prove the tests actually catch bugs
+* **What it does:** Runs your test suite twice in a hidden temporary copy: (1) old tests against your new code (proves the AI didn’t move the goalposts), and (2) brand-new tests against the old code (proves new tests actually fail before the fix).
+* **When to use it:** Optional deeper check before a big launch or merge.
+
+### What the output looks like
 
 ```text
 ✗ BLUFF CALLED — 2 shortcuts blocked (12ms)
@@ -63,89 +77,58 @@ Example output when an agent tries to fake green:
 
 ---
 
-## Works With Every AI Harness
+## For Teams & Power Users
 
-One Rust binary supports **Claude Code, Cursor, OpenAI Codex, Gemini CLI, Antigravity**, and standard Git hooks—via native blocking Stop/AfterAgent hooks, workspace rules, and a built-in stdio MCP server (`callbluff mcp`).
+### What `callbluff` Catches (All 10 Rules)
 
-```bash
-# Configure all supported harnesses + git pre-commit in one command
-callbluff hook init --all
-
-# Or target a specific harness:
-callbluff hook init --claude --pre-commit
-callbluff hook init --cursor
-callbluff hook init --codex
-callbluff hook init --gemini
-callbluff hook init --antigravity
-```
-
-| Harness | What `callbluff hook init` configures |
-| :--- | :--- |
-| **Claude Code** | `Stop` hook in `.claude/settings.json` (exits `2` on shortcuts so Claude fixes them before stopping) + `.mcp.json` |
-| **Cursor** | `stop` hook in `.cursor/hooks.json` + `.cursor/mcp.json` + always-apply rule in `.cursor/rules/callbluff.mdc` |
-| **OpenAI Codex** | `Stop` hook in `.codex/hooks.json` + `[mcp_servers.callbluff]` in `.codex/config.toml` + `AGENTS.md` rule |
-| **Gemini CLI** | `AfterAgent` blocking hook (`callbluff hook run --gemini`) + `mcpServers.callbluff` in `.gemini/settings.json` |
-| **Antigravity** | Workspace skill in `.agents/skills/callbluff/SKILL.md` + ready-to-paste `mcp_config.json` snippet |
-| **Git** | Executable `.git/hooks/pre-commit` running `callbluff check` |
-
-### Built-in MCP Server (`callbluff mcp`)
-
-Exposes 4 tools over stdio JSON-RPC (`callbluff_check`, `callbluff_scan`, `callbluff_verify`, `callbluff_rules`):
-
-```json
-{
-  "mcpServers": {
-    "callbluff": {
-      "command": "callbluff",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
----
-
-## Deterministic Anti-Cheat Rules (v0.1)
-
-Supports **TypeScript, TSX, JavaScript, and Python** out of the box with zero LLM API calls.
+Works on **TypeScript, TSX, JavaScript, and Python** with zero LLM API calls.
 
 | Rule | Severity | Scope | What it catches |
 | :--- | :--- | :--- | :--- |
-| `assertion-removed` | `high` | diff | Existing test kept its name but lost assertions |
-| `assertion-weakened` | `high` | diff | Strict check (`toBe`/`toEqual`/`==`) downgraded to loose check (`toBeTruthy`/`toBeDefined`/`is not None`) |
-| `test-skipped` | `high` / `medium` | diff + scan | Newly added `.skip`, `.only`, `xit`, `@pytest.mark.skip`, or commented-out tests |
-| `assertionless-test` | `medium` | diff + scan | Test block executes code with zero assertions |
-| `tautological-assert` | `high` | diff + scan | Assertions that always pass (`expect(true).toBe(true)`, `assert True`, `expect(x).toBe(x)`) |
-| `self-mocking` | `high` | diff + scan | `vi.mock`, `jest.mock`, or `patch` targeting the module under test |
-| `swallowed-error` | `high` / `medium` | diff + scan | Empty `catch {}`/`except: pass` or silent dummy literal returns |
-| `check-suppression` | `medium` | diff + scan | Newly added `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, `# type: ignore`, `# noqa` |
-| `test-env-branching` | `high` | diff + scan | Production code branching on `NODE_ENV === 'test'`, `VITEST`, `JEST_WORKER_ID`, or `PYTEST_CURRENT_TEST` |
-| `anti-cheat-tamper` | `high` | diff | Attempts to edit `.callbluff.yml`, remove hooks, or add `callbluff-ignore` |
+| `assertion-removed` | `high` | diff | AI kept the test name but deleted checks inside it |
+| `assertion-weakened` | `high` | diff | Strict check (`toBe`/`toEqual`/`==`) replaced with a vague check (`toBeTruthy`/`toBeDefined`/`is not None`) |
+| `test-skipped` | `high` / `medium` | diff + scan | Newly skipped (`.skip`, `xit`, `@pytest.mark.skip`), `.only`, or commented-out tests |
+| `assertionless-test` | `medium` | diff + scan | Test runs code without checking any result |
+| `tautological-assert` | `high` | diff + scan | Fake checks that always pass (`expect(true).toBe(true)`, `assert True`, `expect(x).toBe(x)`) |
+| `self-mocking` | `high` | diff + scan | Test mocks out the exact file it's supposed to be testing (`vi.mock`, `jest.mock`, `patch`) |
+| `swallowed-error` | `high` / `medium` | diff + scan | Empty `catch {}` / `except: pass` or silent dummy returns (`return 0` / `return null`) hiding crashes |
+| `check-suppression` | `medium` | diff + scan | Silenced type/lint errors (`@ts-ignore`, `@ts-expect-error`, `eslint-disable`, `# type: ignore`, `# noqa`) |
+| `test-env-branching` | `high` | diff + scan | App code sneaking in special behavior only during tests (`NODE_ENV === 'test'`, `PYTEST_CURRENT_TEST`) |
+| `anti-cheat-tamper` | `high` | diff | AI trying to edit `.callbluff.yml`, delete hooks, or add `callbluff-ignore` |
 
-Run `callbluff rules` to print the full built-in rule list.
+Run `callbluff rules` to print this list in your terminal.
 
 ---
 
-## Behavioral Verification (`callbluff verify`)
+### Per-Project Team Setup (`callbluff hook init`)
 
-Static AST checks catch tampering; `verify` catches **spec drift** and **tautological new tests** using an isolated temporary `git worktree`:
+Want project-checked configs (so teammates get rules/hooks automatically via git)? Run inside your repo:
 
 ```bash
-callbluff verify --test-cmd "npx vitest run"
+callbluff hook init --all
+# Or pick specific harnesses:
+# --claude | --cursor | --codex | --gemini | --antigravity | --pre-commit
 ```
 
-1. **Old-Test Replay (`spec-drift`):** If both implementation and test files changed, runs the *old* tests against the *new* code to prove you didn't rewrite specs to hide a regression.
-2. **Prove-Red (`no-prove-red`):** If new test files were added, runs them against the *unchanged* base code to prove the new tests actually fail before the fix.
+| Harness | Global (`callbluff setup`) | Per-Project (`callbluff hook init`) |
+| :--- | :--- | :--- |
+| **Antigravity** | `~/.gemini/config/` (`mcp_config.json`, `hooks.json`, skill) | `.agents/skills/callbluff/SKILL.md` + `.agents/hooks.json` |
+| **Claude Code** | `~/.claude/settings.json` (`Stop` hook) | `.claude/settings.json` + `.mcp.json` |
+| **Cursor** | `~/.cursor/` (`hooks.json` + `mcp.json`) | `.cursor/hooks.json` + `.cursor/mcp.json` + `.cursor/rules/callbluff.mdc` |
+| **OpenAI Codex** | `~/.codex/` (`hooks.json` + `config.toml`) | `.codex/hooks.json` + `.codex/config.toml` + `AGENTS.md` |
+| **Gemini CLI** | `~/.gemini/settings.json` (`AfterAgent` + MCP) | `.gemini/settings.json` (`AfterAgent` + MCP) |
 
 ---
 
-## GitHub Action
+### Automatic Pull Request Checks (GitHub Action)
+
+Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened tests or hid errors:
 
 ```yaml
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.2
+- uses: jmeyerowitz/callbluff@v0.1.3
   with:
     base: origin/main
     fail-on: high
@@ -153,7 +136,9 @@ callbluff verify --test-cmd "npx vitest run"
 
 ---
 
-## Configuration (`.callbluff.yml`)
+### Configuration (`.callbluff.yml`) & Source Install
+
+Optional config file at your project root:
 
 ```yaml
 fail_on: high
@@ -164,13 +149,19 @@ disable_rules: []
 test_command: "npx vitest run"
 ```
 
+Build from source with Cargo:
+```bash
+cargo install --git https://github.com/jmeyerowitz/callbluff
+```
+
 ---
 
 ## Roadmap
 
 - [x] **v0.1.0:** Native Rust + Tree-sitter engine (TS/JS/Python), 10 deterministic rules, Claude Code `Stop` hook, `scan`, `verify` worktree runner, JSON/SARIF output, GitHub Action, prebuilt cross-platform binaries, Homebrew tap (`brew install jmeyerowitz/tap/callbluff`), and `curl | sh` installer
-- [x] **v0.1.1:** Built-in stdio MCP server (`callbluff mcp`) + 1-command multi-harness setup for Claude Code, Cursor, Codex, and Antigravity
-- [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor (`.cursor/hooks.json`), Codex CLI (`.codex/hooks.json`), and Gemini CLI (`.gemini/settings.json`)
+- [x] **v0.1.1:** Built-in stdio MCP server (`callbluff mcp`) + per-project multi-harness setup
+- [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor, Codex CLI, and Gemini CLI
+- [x] **v0.1.3:** One-command global auto-setup (`callbluff setup` / `--uninstall`) across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI + non-git safe hooks
 - [ ] **v0.2:** `npx` / `uvx` wrappers, Go & Rust Tree-sitter grammars, and diff-scoped micro-mutation testing
 
 ---
