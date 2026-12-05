@@ -52,7 +52,13 @@ fn global_setup_detects_tools_preserves_existing_configs_and_uninstalls_cleanly(
         agy_mcp["mcpServers"]["callbluff"]["command"],
         "/opt/homebrew/bin/callbluff"
     );
-    assert!(home.join(".gemini/config/hooks.json").is_file());
+    let agy_hooks: Value =
+        serde_json::from_str(&fs::read_to_string(home.join(".gemini/config/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        agy_hooks["callbluff"]["Stop"][0]["command"],
+        "/opt/homebrew/bin/callbluff hook run --antigravity"
+    );
     assert!(home
         .join(".gemini/config/skills/callbluff/SKILL.md")
         .is_file());
@@ -69,7 +75,13 @@ fn global_setup_detects_tools_preserves_existing_configs_and_uninstalls_cleanly(
 
     // Cursor, Codex, Gemini CLI created cleanly
     assert!(home.join(".cursor/mcp.json").is_file());
-    assert!(home.join(".cursor/hooks.json").is_file());
+    let cursor_hooks: Value =
+        serde_json::from_str(&fs::read_to_string(home.join(".cursor/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        cursor_hooks["hooks"]["stop"][0]["command"],
+        "/opt/homebrew/bin/callbluff hook run --cursor"
+    );
     assert!(home.join(".codex/hooks.json").is_file());
     let codex_toml = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
     assert!(codex_toml.contains("model = \"gpt-5\""));
@@ -141,4 +153,85 @@ fn global_hook_run_exits_cleanly_in_non_git_directory() {
         .unwrap();
     assert!(out_gemini.status.success());
     assert_eq!(String::from_utf8_lossy(&out_gemini.stdout).trim(), "{}");
+
+    let out_antigravity = Command::new(bin)
+        .args(["hook", "run", "--antigravity"])
+        .current_dir(non_git.path())
+        .output()
+        .unwrap();
+    assert!(out_antigravity.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out_antigravity.stdout).trim(),
+        "{}"
+    );
+
+    let out_cursor = Command::new(bin)
+        .args(["hook", "run", "--cursor"])
+        .current_dir(non_git.path())
+        .output()
+        .unwrap();
+    assert!(out_cursor.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_cursor.stdout).trim(), "{}");
+}
+
+#[test]
+fn setup_upgrades_legacy_antigravity_and_cursor_hook_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+
+    fs::create_dir_all(home.join(".gemini/config")).unwrap();
+    fs::write(
+        home.join(".gemini/config/hooks.json"),
+        r#"{
+  "callbluff": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/opt/homebrew/bin/callbluff hook run"
+      }
+    ]
+  }
+}"#,
+    )
+    .unwrap();
+
+    fs::create_dir_all(home.join(".cursor")).unwrap();
+    fs::write(
+        home.join(".cursor/hooks.json"),
+        r#"{
+  "version": 1,
+  "hooks": {
+    "stop": [
+      {
+        "command": "/opt/homebrew/bin/callbluff hook run"
+      }
+    ]
+  }
+}"#,
+    )
+    .unwrap();
+
+    run_setup(&SetupOptions {
+        uninstall: false,
+        all: false,
+        home_override: Some(home.to_path_buf()),
+        bin_override: Some("/opt/homebrew/bin/callbluff".to_string()),
+    })
+    .unwrap();
+
+    let updated_agy: Value =
+        serde_json::from_str(&fs::read_to_string(home.join(".gemini/config/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        updated_agy["callbluff"]["Stop"][0]["command"],
+        "/opt/homebrew/bin/callbluff hook run --antigravity"
+    );
+
+    let updated_cursor: Value =
+        serde_json::from_str(&fs::read_to_string(home.join(".cursor/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        updated_cursor["hooks"]["stop"][0]["command"],
+        "/opt/homebrew/bin/callbluff hook run --cursor"
+    );
 }

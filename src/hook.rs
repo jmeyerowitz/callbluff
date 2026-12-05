@@ -1,18 +1,78 @@
 use crate::config::Config;
-use crate::model::Report;
+use crate::git::{find_repo_root, has_uncommitted_changes};
 use crate::reporter;
 use crate::run_check;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{IsTerminal, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default, Deserialize)]
-struct ClaudeHookInput {
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct HookInput {
     #[serde(default)]
-    session_id: Option<String>,
+    pub session_id: Option<String>,
+    #[serde(default, rename = "conversationId", alias = "conversation_id")]
+    pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default, rename = "workspacePaths")]
+    pub workspace_paths: Vec<String>,
+    #[serde(default)]
+    pub workspace_roots: Vec<String>,
+    #[serde(default, rename = "continuationActive")]
+    pub continuation_active: bool,
+    #[serde(default, rename = "terminationReason")]
+    pub termination_reason: Option<String>,
+    #[serde(default)]
+    pub stop_hook_active: bool,
+    #[serde(default)]
+    pub loop_count: Option<usize>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+impl HookInput {
+    pub fn effective_session_id(&self) -> &str {
+        self.conversation_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.session_id.as_deref().filter(|s| !s.trim().is_empty()))
+            .unwrap_or("default")
+    }
+
+    pub fn candidate_dirs(&self, fallback_cwd: &Path) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        let mut seen = HashSet::new();
+
+        let mut push_if_new = |raw: &str| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return;
+            }
+            let p = PathBuf::from(trimmed);
+            if seen.insert(p.clone()) {
+                dirs.push(p);
+            }
+        };
+
+        if let Some(ref c) = self.cwd {
+            push_if_new(c);
+        }
+        for wp in &self.workspace_paths {
+            push_if_new(wp);
+        }
+        for wr in &self.workspace_roots {
+            push_if_new(wr);
+        }
+
+        if dirs.is_empty() {
+            dirs.push(fallback_cwd.to_path_buf());
+        }
+        dirs
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -206,25 +266,39 @@ pub(crate) fn install_cursor_stop_hook(hooks_path: &Path, bin: &str) -> Result<S
         .as_array_mut()
         .with_context(|| format!("{} hooks.stop must be an array", hooks_path.display()))?;
 
-    let already_installed = stop_arr
-        .iter()
-        .any(|entry| entry.to_string().contains("callbluff"));
+    let expected_command = format!("{bin} hook run --cursor");
 
-    if !already_installed {
-        stop_arr.push(json!({
-            "command": format!("{bin} hook run")
-        }));
+    if let Some(existing) = stop_arr
+        .iter_mut()
+        .find(|entry| entry.to_string().contains("callbluff"))
+    {
+        let current_cmd = existing.get("command").and_then(|c| c.as_str());
+        if current_cmd == Some(expected_command.as_str()) {
+            return Ok(format!(
+                "Cursor stop hook already configured in {}",
+                hooks_path.display()
+            ));
+        }
+        if let Some(obj) = existing.as_object_mut() {
+            obj.insert("command".to_string(), json!(expected_command));
+        } else {
+            *existing = json!({ "command": expected_command });
+        }
         write_pretty_json(hooks_path, &root_val)?;
-        Ok(format!(
-            "Added Cursor stop hook to {}",
+        return Ok(format!(
+            "Updated Cursor stop hook in {}",
             hooks_path.display()
-        ))
-    } else {
-        Ok(format!(
-            "Cursor stop hook already configured in {}",
-            hooks_path.display()
-        ))
+        ));
     }
+
+    stop_arr.push(json!({
+        "command": expected_command
+    }));
+    write_pretty_json(hooks_path, &root_val)?;
+    Ok(format!(
+        "Added Cursor stop hook to {}",
+        hooks_path.display()
+    ))
 }
 
 pub(crate) fn install_antigravity_stop_hook(hooks_path: &Path, bin: &str) -> Result<String> {
@@ -237,30 +311,43 @@ pub(crate) fn install_antigravity_stop_hook(hooks_path: &Path, bin: &str) -> Res
         .as_object_mut()
         .with_context(|| format!("{} root must be a JSON object", hooks_path.display()))?;
 
-    let already_installed = root_obj.contains_key("callbluff");
-    if !already_installed {
-        root_obj.insert(
-            "callbluff".to_string(),
-            json!({
-                "Stop": [
-                    {
-                        "type": "command",
-                        "command": format!("{bin} hook run")
-                    }
-                ]
-            }),
-        );
+    let expected_command = format!("{bin} hook run --antigravity");
+    let new_entry = json!({
+        "Stop": [
+            {
+                "type": "command",
+                "command": expected_command
+            }
+        ]
+    });
+
+    if let Some(existing) = root_obj.get("callbluff") {
+        let current_cmd = existing
+            .get("Stop")
+            .and_then(|s| s.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("command"))
+            .and_then(|c| c.as_str());
+        if current_cmd == Some(expected_command.as_str()) {
+            return Ok(format!(
+                "Antigravity Stop hook already configured in {}",
+                hooks_path.display()
+            ));
+        }
+        root_obj.insert("callbluff".to_string(), new_entry);
         write_pretty_json(hooks_path, &root_val)?;
-        Ok(format!(
-            "Added Antigravity Stop hook to {}",
+        return Ok(format!(
+            "Updated Antigravity Stop hook in {}",
             hooks_path.display()
-        ))
-    } else {
-        Ok(format!(
-            "Antigravity Stop hook already configured in {}",
-            hooks_path.display()
-        ))
+        ));
     }
+
+    root_obj.insert("callbluff".to_string(), new_entry);
+    write_pretty_json(hooks_path, &root_val)?;
+    Ok(format!(
+        "Added Antigravity Stop hook to {}",
+        hooks_path.display()
+    ))
 }
 
 pub(crate) fn install_gemini_cli_settings(settings_path: &Path, bin: &str) -> Result<String> {
@@ -524,21 +611,92 @@ pub(crate) fn write_pretty_json(path: &Path, val: &Value) -> Result<()> {
 enum HookOutcome {
     Allow,
     MaxBlocksReached(usize),
-    Block(Report),
+    Block(String),
 }
 
-fn evaluate_hook_guard(repo_root: &Path, max_blocks: usize, suffix: &str) -> Result<HookOutcome> {
-    let input = read_hook_stdin();
-    let sid = sanitize_session_id(input.session_id.as_deref().unwrap_or("default"));
+pub fn discover_target_repos(candidate_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut repos = Vec::new();
+    let mut seen_canon = HashSet::new();
+
+    for dir in candidate_dirs {
+        if !dir.exists() {
+            continue;
+        }
+        if let Ok(root) = find_repo_root(dir) {
+            let key = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+            if seen_canon.insert(key) {
+                repos.push(root);
+            }
+            continue;
+        }
+        if !dir.is_dir() {
+            continue;
+        }
+
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|ent| ent.path()))
+            .collect();
+        children.sort();
+
+        for child in children {
+            let Some(name) = child.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') || matches!(name, "node_modules" | "target") {
+                continue;
+            }
+            if !child.is_dir() || !child.join(".git").exists() {
+                continue;
+            }
+            if let Ok(root) = find_repo_root(&child) {
+                if has_uncommitted_changes(&root) {
+                    let key = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+                    if seen_canon.insert(key) {
+                        repos.push(root);
+                    }
+                }
+            }
+        }
+    }
+
+    repos
+}
+
+fn evaluate_hook_guard_with_input(
+    fallback_cwd: &Path,
+    max_blocks: usize,
+    suffix: &str,
+    input: &HookInput,
+) -> Result<HookOutcome> {
+    let candidate_dirs = input.candidate_dirs(fallback_cwd);
+    let repos = discover_target_repos(&candidate_dirs);
+
+    let sid = sanitize_session_id(input.effective_session_id());
     let state_file = std::env::temp_dir().join(format!("callbluff-hook-{sid}{suffix}.count"));
 
-    let config = Config::load(repo_root)?;
-    let report = run_check(repo_root, None, None, &config)?;
-
-    if report.passed {
+    if repos.is_empty() {
         let _ = fs::remove_file(&state_file);
         return Ok(HookOutcome::Allow);
     }
+
+    let mut failed = Vec::new();
+    for repo in &repos {
+        let config = Config::load(repo)?;
+        let report = run_check(repo, None, None, &config)?;
+        if !report.passed {
+            failed.push((repo.clone(), report));
+        }
+    }
+
+    if failed.is_empty() {
+        let _ = fs::remove_file(&state_file);
+        return Ok(HookOutcome::Allow);
+    }
+
+    let total_findings: usize = failed.iter().map(|(_, r)| r.findings.len()).sum();
 
     let prev_blocks: usize = fs::read_to_string(&state_file)
         .ok()
@@ -547,15 +705,47 @@ fn evaluate_hook_guard(repo_root: &Path, max_blocks: usize, suffix: &str) -> Res
 
     if prev_blocks >= max_blocks {
         let _ = fs::remove_file(&state_file);
-        return Ok(HookOutcome::MaxBlocksReached(report.findings.len()));
+        return Ok(HookOutcome::MaxBlocksReached(total_findings));
     }
 
     let _ = fs::write(&state_file, (prev_blocks + 1).to_string());
-    Ok(HookOutcome::Block(report))
+
+    let fallback_canon =
+        fs::canonicalize(fallback_cwd).unwrap_or_else(|_| fallback_cwd.to_path_buf());
+    let multiple = failed.len() > 1 || repos.len() > 1;
+    let rendered = failed
+        .into_iter()
+        .map(|(repo, report)| {
+            let body = reporter::render_hook(&report);
+            let repo_canon = fs::canonicalize(&repo).unwrap_or_else(|_| repo.clone());
+            if multiple || repo_canon != fallback_canon {
+                let name = repo.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
+                format!("Repository: {name} ({})\n{body}", repo.display())
+            } else {
+                body
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n---\n\n");
+
+    Ok(HookOutcome::Block(rendered))
 }
 
-pub fn run_claude_hook(repo_root: &Path, max_blocks: usize) -> Result<i32> {
-    match evaluate_hook_guard(repo_root, max_blocks, "")? {
+pub fn run_claude_hook(fallback_cwd: &Path, max_blocks: usize) -> Result<i32> {
+    let input = read_hook_stdin();
+    run_claude_hook_with_input(fallback_cwd, max_blocks, &input)
+}
+
+pub fn run_claude_hook_with_input(
+    fallback_cwd: &Path,
+    max_blocks: usize,
+    input: &HookInput,
+) -> Result<i32> {
+    if input.stop_hook_active {
+        return Ok(0);
+    }
+
+    match evaluate_hook_guard_with_input(fallback_cwd, max_blocks, "", input)? {
         HookOutcome::Allow => Ok(0),
         HookOutcome::MaxBlocksReached(count) => {
             eprintln!(
@@ -563,15 +753,28 @@ pub fn run_claude_hook(repo_root: &Path, max_blocks: usize) -> Result<i32> {
             );
             Ok(0)
         }
-        HookOutcome::Block(report) => {
-            eprintln!("{}", reporter::render_hook(&report));
+        HookOutcome::Block(reason) => {
+            eprintln!("{reason}");
             Ok(2)
         }
     }
 }
 
-pub fn run_gemini_hook(repo_root: &Path, max_blocks: usize) -> Result<String> {
-    match evaluate_hook_guard(repo_root, max_blocks, "-gemini")? {
+pub fn run_gemini_hook(fallback_cwd: &Path, max_blocks: usize) -> Result<String> {
+    let input = read_hook_stdin();
+    run_gemini_hook_with_input(fallback_cwd, max_blocks, &input)
+}
+
+pub fn run_gemini_hook_with_input(
+    fallback_cwd: &Path,
+    max_blocks: usize,
+    input: &HookInput,
+) -> Result<String> {
+    if input.stop_hook_active {
+        return Ok("{}".to_string());
+    }
+
+    match evaluate_hook_guard_with_input(fallback_cwd, max_blocks, "-gemini", input)? {
         HookOutcome::Allow => Ok("{}".to_string()),
         HookOutcome::MaxBlocksReached(count) => {
             eprintln!(
@@ -579,25 +782,89 @@ pub fn run_gemini_hook(repo_root: &Path, max_blocks: usize) -> Result<String> {
             );
             Ok("{}".to_string())
         }
-        HookOutcome::Block(report) => {
-            let reason = reporter::render_hook(&report);
-            Ok(serde_json::to_string(&json!({
-                "decision": "deny",
-                "reason": reason
-            }))?)
-        }
+        HookOutcome::Block(reason) => Ok(serde_json::to_string(&json!({
+            "decision": "deny",
+            "reason": reason
+        }))?),
     }
 }
 
-fn read_hook_stdin() -> ClaudeHookInput {
+pub fn run_antigravity_hook(fallback_cwd: &Path, max_blocks: usize) -> Result<String> {
+    let input = read_hook_stdin();
+    run_antigravity_hook_with_input(fallback_cwd, max_blocks, &input)
+}
+
+pub fn run_antigravity_hook_with_input(
+    fallback_cwd: &Path,
+    max_blocks: usize,
+    input: &HookInput,
+) -> Result<String> {
+    if input.continuation_active {
+        return Ok("{}".to_string());
+    }
+    if let Some(ref reason) = input.termination_reason {
+        if !reason.is_empty() && reason != "NO_TOOL_CALL" {
+            return Ok("{}".to_string());
+        }
+    }
+
+    match evaluate_hook_guard_with_input(fallback_cwd, max_blocks, "-antigravity", input)? {
+        HookOutcome::Allow => Ok("{}".to_string()),
+        HookOutcome::MaxBlocksReached(count) => {
+            eprintln!(
+                "callbluff: {count} shortcut(s) remain, but max block limit ({max_blocks}) reached; allowing stop."
+            );
+            Ok("{}".to_string())
+        }
+        HookOutcome::Block(reason) => Ok(serde_json::to_string(&json!({
+            "decision": "continue",
+            "reason": reason
+        }))?),
+    }
+}
+
+pub fn run_cursor_hook(fallback_cwd: &Path, max_blocks: usize) -> Result<String> {
+    let input = read_hook_stdin();
+    run_cursor_hook_with_input(fallback_cwd, max_blocks, &input)
+}
+
+pub fn run_cursor_hook_with_input(
+    fallback_cwd: &Path,
+    max_blocks: usize,
+    input: &HookInput,
+) -> Result<String> {
+    if let Some(ref status) = input.status {
+        if !status.is_empty() && status != "completed" {
+            return Ok("{}".to_string());
+        }
+    }
+    if input.loop_count.unwrap_or(0) >= max_blocks {
+        return Ok("{}".to_string());
+    }
+
+    match evaluate_hook_guard_with_input(fallback_cwd, max_blocks, "-cursor", input)? {
+        HookOutcome::Allow => Ok("{}".to_string()),
+        HookOutcome::MaxBlocksReached(count) => {
+            eprintln!(
+                "callbluff: {count} shortcut(s) remain, but max block limit ({max_blocks}) reached; allowing stop."
+            );
+            Ok("{}".to_string())
+        }
+        HookOutcome::Block(reason) => Ok(serde_json::to_string(&json!({
+            "followup_message": reason
+        }))?),
+    }
+}
+
+fn read_hook_stdin() -> HookInput {
     if std::io::stdin().is_terminal() {
-        return ClaudeHookInput::default();
+        return HookInput::default();
     }
     let mut buf = String::new();
     if std::io::stdin().read_to_string(&mut buf).is_ok() && !buf.trim().is_empty() {
         serde_json::from_str(&buf).unwrap_or_default()
     } else {
-        ClaudeHookInput::default()
+        HookInput::default()
     }
 }
 

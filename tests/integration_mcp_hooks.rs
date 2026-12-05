@@ -2,8 +2,9 @@ use callbluff::hook::{init_harness_hooks, run_gemini_hook, HookTargets};
 use callbluff::mcp::handle_message;
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -140,6 +141,14 @@ fn init_harness_hooks_is_complete_and_idempotent() {
     assert!(root.join("AGENTS.md").is_file());
     assert!(root.join(".gemini/settings.json").is_file());
     assert!(root.join(".agents/skills/callbluff/SKILL.md").is_file());
+    assert!(root.join(".agents/hooks.json").is_file());
+    let agy_hooks: Value =
+        serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        agy_hooks["callbluff"]["Stop"][0]["command"],
+        "callbluff hook run --antigravity"
+    );
     assert!(root.join(".git/hooks/pre-commit").is_file());
 
     let cursor_hooks: Value =
@@ -148,7 +157,7 @@ fn init_harness_hooks_is_complete_and_idempotent() {
     assert_eq!(cursor_hooks["version"], 1);
     assert_eq!(
         cursor_hooks["hooks"]["stop"][0]["command"],
-        "callbluff hook run"
+        "callbluff hook run --cursor"
     );
 
     let codex_hooks: Value =
@@ -233,4 +242,257 @@ fn gemini_hook_returns_deny_json_on_cheat_and_empty_when_fixed() {
     .unwrap();
     let allow_raw = run_gemini_hook(root, 2).unwrap();
     assert_eq!(allow_raw, "{}");
+}
+
+fn run_hook_cli(args: &[&str], current_dir: &Path, stdin_json: &str) -> Output {
+    let bin = env!("CARGO_BIN_EXE_callbluff");
+    let mut child = Command::new(bin)
+        .args(args)
+        .current_dir(current_dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn callbluff hook run");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin_json.as_bytes())
+        .expect("write hook stdin");
+    child.wait_with_output().expect("wait hook output")
+}
+
+fn unique_sid(prefix: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("{prefix}-{}-{nanos}", std::process::id())
+}
+
+fn init_git_repo_with_test(root: &Path) {
+    fs::create_dir_all(root.join("tests")).unwrap();
+    git(root, &["init"]);
+    git(root, &["config", "user.email", "test@example.com"]);
+    git(root, &["config", "user.name", "Test User"]);
+    fs::write(
+        root.join("tests/pay.test.ts"),
+        "import { it, expect } from 'vitest';\nit('charges', () => {\n  expect(charge(10)).toBe(10);\n});\n",
+    )
+    .unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "init"]);
+}
+
+#[test]
+fn antigravity_hook_reads_stdin_cwd_discovers_dirty_child_repos_and_guards_loops() {
+    let hook_exec_dir = tempfile::tempdir().unwrap();
+    let workspace_parent = tempfile::tempdir().unwrap();
+    let clean_repo = workspace_parent.path().join("clean-repo");
+    let dirty_repo = workspace_parent.path().join("driving-voice-assistant");
+
+    init_git_repo_with_test(&clean_repo);
+    init_git_repo_with_test(&dirty_repo);
+
+    // Agent cheats in dirty_repo
+    fs::write(
+        dirty_repo.join("tests/pay.test.ts"),
+        "import { it, expect } from 'vitest';\nit('charges', () => {\n  expect(charge(10)).toBeTruthy();\n});\n",
+    )
+    .unwrap();
+
+    // Case A: Direct repo via stdin cwd while process runs from unrelated non-git dir
+    let stdin_a = serde_json::json!({
+        "conversationId": unique_sid("conv-a"),
+        "cwd": dirty_repo,
+        "continuationActive": false,
+        "terminationReason": "NO_TOOL_CALL"
+    })
+    .to_string();
+    let out_a = run_hook_cli(
+        &["hook", "run", "--antigravity"],
+        hook_exec_dir.path(),
+        &stdin_a,
+    );
+    assert!(out_a.status.success());
+    let json_a: Value = serde_json::from_slice(&out_a.stdout).unwrap();
+    assert_eq!(json_a["decision"], "continue");
+    assert!(json_a["reason"]
+        .as_str()
+        .unwrap()
+        .contains("assertion-weakened"));
+
+    // Case B: Parent workspace folder with no .git discovers dirty child repo
+    let stdin_b = serde_json::json!({
+        "conversationId": unique_sid("conv-b"),
+        "cwd": workspace_parent.path(),
+        "workspacePaths": [workspace_parent.path()],
+        "continuationActive": false,
+        "terminationReason": "NO_TOOL_CALL"
+    })
+    .to_string();
+    let out_b = run_hook_cli(
+        &["hook", "run", "--antigravity"],
+        hook_exec_dir.path(),
+        &stdin_b,
+    );
+    assert!(out_b.status.success());
+    let json_b: Value = serde_json::from_slice(&out_b.stdout).unwrap();
+    assert_eq!(json_b["decision"], "continue");
+    let reason_b = json_b["reason"].as_str().unwrap();
+    assert!(reason_b.contains("driving-voice-assistant"));
+    assert!(reason_b.contains("assertion-weakened"));
+
+    // Case C: continuationActive true avoids infinite loop
+    let stdin_c = serde_json::json!({
+        "conversationId": unique_sid("conv-c"),
+        "cwd": dirty_repo,
+        "continuationActive": true,
+        "terminationReason": "NO_TOOL_CALL"
+    })
+    .to_string();
+    let out_c = run_hook_cli(
+        &["hook", "run", "--antigravity"],
+        hook_exec_dir.path(),
+        &stdin_c,
+    );
+    assert!(out_c.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_c.stdout).trim(), "{}");
+
+    // Case D: USER_CANCELED allows stop without checking
+    let stdin_d = serde_json::json!({
+        "conversationId": unique_sid("conv-d"),
+        "cwd": dirty_repo,
+        "continuationActive": false,
+        "terminationReason": "USER_CANCELED"
+    })
+    .to_string();
+    let out_d = run_hook_cli(
+        &["hook", "run", "--antigravity"],
+        hook_exec_dir.path(),
+        &stdin_d,
+    );
+    assert!(out_d.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_d.stdout).trim(), "{}");
+
+    // Case E: Standard Claude/Cursor hook respects stdin cwd when invoked from non-git dir
+    let stdin_e = serde_json::json!({
+        "session_id": unique_sid("sess-e"),
+        "cwd": dirty_repo
+    })
+    .to_string();
+    let out_e = run_hook_cli(&["hook", "run"], hook_exec_dir.path(), &stdin_e);
+    assert_eq!(out_e.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out_e.stderr).contains("assertion-weakened"));
+}
+
+#[test]
+fn cursor_and_stop_hook_active_guards_work_end_to_end() {
+    let hook_exec_dir = tempfile::tempdir().unwrap();
+    let workspace_parent = tempfile::tempdir().unwrap();
+    let dirty_repo = workspace_parent.path().join("dirty-app");
+    init_git_repo_with_test(&dirty_repo);
+
+    fs::write(
+        dirty_repo.join("tests/pay.test.ts"),
+        "import { it, expect } from 'vitest';\nit('charges', () => {\n  expect(charge(10)).toBeTruthy();\n});\n",
+    )
+    .unwrap();
+
+    // 1. Cursor direct repo via workspace_roots
+    let cursor_direct = serde_json::json!({
+        "conversation_id": unique_sid("cur-1"),
+        "workspace_roots": [dirty_repo],
+        "status": "completed",
+        "loop_count": 0
+    })
+    .to_string();
+    let out_1 = run_hook_cli(
+        &["hook", "run", "--cursor"],
+        hook_exec_dir.path(),
+        &cursor_direct,
+    );
+    assert!(out_1.status.success());
+    let json_1: Value = serde_json::from_slice(&out_1.stdout).unwrap();
+    assert!(json_1["followup_message"]
+        .as_str()
+        .unwrap()
+        .contains("assertion-weakened"));
+
+    // 2. Cursor parent folder discovers dirty child repo
+    let cursor_parent = serde_json::json!({
+        "conversation_id": unique_sid("cur-2"),
+        "workspace_roots": [workspace_parent.path()],
+        "status": "completed",
+        "loop_count": 0
+    })
+    .to_string();
+    let out_2 = run_hook_cli(
+        &["hook", "run", "--cursor"],
+        hook_exec_dir.path(),
+        &cursor_parent,
+    );
+    assert!(out_2.status.success());
+    let json_2: Value = serde_json::from_slice(&out_2.stdout).unwrap();
+    let msg_2 = json_2["followup_message"].as_str().unwrap();
+    assert!(msg_2.contains("dirty-app"));
+    assert!(msg_2.contains("assertion-weakened"));
+
+    // 3. Cursor loop_count >= max_blocks allows stop
+    let cursor_loop = serde_json::json!({
+        "conversation_id": unique_sid("cur-3"),
+        "workspace_roots": [dirty_repo],
+        "status": "completed",
+        "loop_count": 2
+    })
+    .to_string();
+    let out_3 = run_hook_cli(
+        &["hook", "run", "--cursor"],
+        hook_exec_dir.path(),
+        &cursor_loop,
+    );
+    assert!(out_3.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_3.stdout).trim(), "{}");
+
+    // 4. Cursor aborted status allows stop
+    let cursor_abort = serde_json::json!({
+        "conversation_id": unique_sid("cur-4"),
+        "workspace_roots": [dirty_repo],
+        "status": "aborted",
+        "loop_count": 0
+    })
+    .to_string();
+    let out_4 = run_hook_cli(
+        &["hook", "run", "--cursor"],
+        hook_exec_dir.path(),
+        &cursor_abort,
+    );
+    assert!(out_4.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_4.stdout).trim(), "{}");
+
+    // 5. Claude/Codex stop_hook_active allows stop cleanly
+    let claude_active = serde_json::json!({
+        "session_id": "sess-active",
+        "cwd": dirty_repo,
+        "stop_hook_active": true
+    })
+    .to_string();
+    let out_5 = run_hook_cli(&["hook", "run"], hook_exec_dir.path(), &claude_active);
+    assert!(out_5.status.success());
+
+    // 6. Gemini stop_hook_active returns {} cleanly
+    let gemini_active = serde_json::json!({
+        "session_id": "gem-active",
+        "cwd": dirty_repo,
+        "stop_hook_active": true
+    })
+    .to_string();
+    let out_6 = run_hook_cli(
+        &["hook", "run", "--gemini"],
+        hook_exec_dir.path(),
+        &gemini_active,
+    );
+    assert!(out_6.status.success());
+    assert_eq!(String::from_utf8_lossy(&out_6.stdout).trim(), "{}");
 }

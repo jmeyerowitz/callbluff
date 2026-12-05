@@ -1,7 +1,10 @@
 use anyhow::Result;
 use callbluff::config::Config;
 use callbluff::git::find_repo_root;
-use callbluff::hook::{init_harness_hooks, run_claude_hook, run_gemini_hook, HookTargets};
+use callbluff::hook::{
+    init_harness_hooks, run_antigravity_hook, run_claude_hook, run_cursor_hook, run_gemini_hook,
+    HookTargets,
+};
 use callbluff::mcp::serve_stdio;
 use callbluff::model::Severity;
 use callbluff::reporter::{self, OutputFormat};
@@ -106,7 +109,7 @@ enum HookAction {
         #[arg(long)]
         all: bool,
     },
-    /// Run as a Stop / AfterAgent hook (exits 2 on stderr, or outputs Gemini JSON with --gemini)
+    /// Run as a Stop / AfterAgent hook (exits 2 on stderr, or outputs Gemini/Cursor/Antigravity JSON)
     Run {
         /// Maximum consecutive blocks per session before allowing stop
         #[arg(long, default_value_t = 2)]
@@ -114,6 +117,12 @@ enum HookAction {
         /// Output Gemini CLI AfterAgent JSON decision on stdout
         #[arg(long)]
         gemini: bool,
+        /// Output Antigravity Stop hook JSON decision on stdout
+        #[arg(long)]
+        antigravity: bool,
+        /// Output Cursor stop hook followup_message JSON on stdout
+        #[arg(long)]
+        cursor: bool,
     },
 }
 
@@ -230,19 +239,26 @@ fn dispatch() -> Result<ExitCode> {
                 }
                 Ok(ExitCode::SUCCESS)
             }
-            HookAction::Run { max_blocks, gemini } => {
-                let Ok(repo_root) = find_repo_root(&cwd) else {
-                    if gemini {
-                        println!("{{}}");
-                    }
-                    return Ok(ExitCode::SUCCESS);
-                };
-                if gemini {
-                    let payload = run_gemini_hook(&repo_root, max_blocks)?;
+            HookAction::Run {
+                max_blocks,
+                gemini,
+                antigravity,
+                cursor,
+            } => {
+                if antigravity {
+                    let payload = run_antigravity_hook(&cwd, max_blocks)?;
+                    println!("{payload}");
+                    Ok(ExitCode::SUCCESS)
+                } else if cursor {
+                    let payload = run_cursor_hook(&cwd, max_blocks)?;
+                    println!("{payload}");
+                    Ok(ExitCode::SUCCESS)
+                } else if gemini {
+                    let payload = run_gemini_hook(&cwd, max_blocks)?;
                     println!("{payload}");
                     Ok(ExitCode::SUCCESS)
                 } else {
-                    let code = run_claude_hook(&repo_root, max_blocks)?;
+                    let code = run_claude_hook(&cwd, max_blocks)?;
                     Ok(ExitCode::from(code as u8))
                 }
             }

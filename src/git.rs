@@ -49,6 +49,16 @@ pub fn find_repo_root(start: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(root))
 }
 
+pub fn has_uncommitted_changes(repo_root: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["status", "--porcelain"])
+        .output()
+        .map(|o| o.status.success() && !o.stdout.is_empty())
+        .unwrap_or(false)
+}
+
 pub fn has_head_commit(repo_root: &Path) -> bool {
     Command::new("git")
         .arg("-C")

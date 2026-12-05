@@ -48,14 +48,23 @@ and then run callbluff scan here to tell me if there are any fake tests or hidde
 ### `callbluff check` — Catch shortcuts in what your AI *just* changed
 * **What it does:** Compares *before vs. after* on the files your AI just touched and flags deleted assertions, weakened checks, fake mocks, or swallowed errors.
 * **When to use it:** **You don’t have to remember**—after `callbluff setup`, your AI tool runs this automatically before finishing a task. (You can also run `callbluff check` manually in terminal anytime.)
+```bash
+callbluff check
+```
 
 ### `callbluff scan` — Health-check an existing project
 * **What it does:** Scans *every* file in a project (read-only—never edits your code) to find fake tests like `expect(true).toBe(true)` or hidden errors an AI left behind earlier.
 * **When to use it:** Run `callbluff scan` once inside an existing project when you first install `callbluff`, or anytime you want a full-project audit.
+```bash
+callbluff scan
+```
 
 ### `callbluff verify` — Prove the tests actually catch bugs
 * **What it does:** Runs your test suite twice in a hidden temporary copy: (1) old tests against your new code (proves the AI didn’t move the goalposts), and (2) brand-new tests against the old code (proves new tests actually fail before the fix).
-* **When to use it:** Optional deeper check before a big launch or merge.
+* **When to use it:** Optional deeper check before a big launch or merge. *(Swap `"npm test"` for `pytest`, `npx vitest run`, etc., or omit `--test-cmd` to auto-detect.)*
+```bash
+callbluff verify --test-cmd "npm test"
+```
 
 ### What the output looks like
 
@@ -127,7 +136,7 @@ Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened t
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.3
+- uses: jmeyerowitz/callbluff@v0.1.4
   with:
     base: origin/main
     fail-on: high
@@ -161,6 +170,7 @@ cargo install --git https://github.com/jmeyerowitz/callbluff
 - [x] **v0.1.1:** Built-in stdio MCP server (`callbluff mcp`) + per-project multi-harness setup
 - [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor, Codex CLI, and Gemini CLI
 - [x] **v0.1.3:** One-command global auto-setup (`callbluff setup` / `--uninstall`) across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI + non-git safe hooks
+- [x] **v0.1.4:** Native Antigravity (`--antigravity`) and Cursor (`--cursor`) Stop hook contracts, stdin `cwd` / multi-repo parent-folder discovery, and `stop_hook_active` / `continuationActive` loop guards
 - [ ] **v0.2:** `npx` / `uvx` wrappers, Go & Rust Tree-sitter grammars, and diff-scoped micro-mutation testing
 
 ---
