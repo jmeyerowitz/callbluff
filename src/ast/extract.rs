@@ -38,6 +38,7 @@ pub struct CatchBlock {
     pub line: usize,
     pub end_line: usize,
     pub is_swallowed: bool,
+    pub has_comment: bool,
     pub snippet: String,
 }
 
@@ -98,4 +99,40 @@ pub fn strip_quotes(s: &str) -> String {
 
 pub fn normalize_expr(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Returns true if a comment node contains a genuine explanatory note
+/// (at least 3 alphanumeric characters) and is not a callbluff bypass directive.
+pub fn is_explanatory_comment(comment_text: &str) -> bool {
+    let lower = comment_text.to_ascii_lowercase();
+    if lower.contains("callbluff-ignore")
+        || lower.contains("callbluff-disable")
+        || lower.contains("callbluff-allow")
+    {
+        return false;
+    }
+    let cleaned = comment_text
+        .trim()
+        .trim_start_matches("//")
+        .trim_start_matches("/*")
+        .trim_end_matches("*/")
+        .trim_start_matches('#');
+    let alnum_count = cleaned.chars().filter(|c| c.is_alphanumeric()).count();
+    alnum_count >= 3
+}
+
+/// Walks a node and its descendants to check whether any comment node carries an
+/// explanatory comment (e.g., documenting an intentionally ignored error).
+pub fn node_has_explanatory_comment(root: Node<'_>, src: &[u8]) -> bool {
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "comment" && is_explanatory_comment(node_text(node, src)) {
+            return true;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+    false
 }

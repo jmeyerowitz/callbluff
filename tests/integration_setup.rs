@@ -29,10 +29,9 @@ fn global_setup_detects_tools_preserves_existing_configs_and_uninstalls_cleanly(
     fs::write(home.join(".codex/config.toml"), "model = \"gpt-5\"\n").unwrap();
 
     let opts = SetupOptions {
-        uninstall: false,
-        all: false,
         home_override: Some(home.to_path_buf()),
         bin_override: Some("/opt/homebrew/bin/callbluff".to_string()),
+        ..Default::default()
     };
 
     let msgs = run_setup(&opts).unwrap();
@@ -105,9 +104,8 @@ fn global_setup_detects_tools_preserves_existing_configs_and_uninstalls_cleanly(
     // Uninstall removes only callbluff entries and leaves existing configs untouched
     let uninstall_msgs = run_setup(&SetupOptions {
         uninstall: true,
-        all: false,
         home_override: Some(home.to_path_buf()),
-        bin_override: None,
+        ..Default::default()
     })
     .unwrap();
     assert!(uninstall_msgs.len() >= 5);
@@ -212,10 +210,9 @@ fn setup_upgrades_legacy_antigravity_and_cursor_hook_commands() {
     .unwrap();
 
     run_setup(&SetupOptions {
-        uninstall: false,
-        all: false,
         home_override: Some(home.to_path_buf()),
         bin_override: Some("/opt/homebrew/bin/callbluff".to_string()),
+        ..Default::default()
     })
     .unwrap();
 
@@ -234,4 +231,74 @@ fn setup_upgrades_legacy_antigravity_and_cursor_hook_commands() {
         updated_cursor["hooks"]["stop"][0]["command"],
         "/opt/homebrew/bin/callbluff hook run --cursor"
     );
+}
+
+#[test]
+fn setup_dry_run_previews_exact_files_without_modifying_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let original_claude = r#"{"model":"sonnet"}"#;
+    fs::write(home.join(".claude/settings.json"), original_claude).unwrap();
+    fs::create_dir_all(home.join(".cursor")).unwrap();
+
+    let msgs = run_setup(&SetupOptions {
+        dry_run: true,
+        home_override: Some(home.to_path_buf()),
+        bin_override: Some("/opt/homebrew/bin/callbluff".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+    let joined = msgs.join("\n");
+    assert!(joined.contains("[modify] ~/.claude/settings.json"));
+    assert!(joined.contains("[create] ~/.cursor/mcp.json"));
+    assert!(joined.contains("Dry run — no files were modified."));
+
+    // Disk must remain completely untouched
+    assert_eq!(
+        fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
+        original_claude
+    );
+    assert!(!home.join(".cursor/mcp.json").exists());
+    assert!(!home.join(".cursor/hooks.json").exists());
+}
+
+#[test]
+fn setup_single_tool_flag_only_touches_selected_tool() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::create_dir_all(home.join(".cursor")).unwrap();
+    fs::create_dir_all(home.join(".gemini/config")).unwrap();
+
+    let msgs = run_setup(&SetupOptions {
+        claude: true,
+        home_override: Some(home.to_path_buf()),
+        bin_override: Some("/opt/homebrew/bin/callbluff".to_string()),
+        ..Default::default()
+    })
+    .unwrap();
+    let joined = msgs.join("\n");
+    assert!(joined.contains("Claude Code detected"));
+    assert!(!joined.contains("Cursor detected"));
+    assert!(!joined.contains("Antigravity detected"));
+
+    assert!(home.join(".claude/settings.json").is_file());
+    assert!(!home.join(".cursor/mcp.json").exists());
+    assert!(!home.join(".cursor/hooks.json").exists());
+    assert!(!home.join(".gemini/config/hooks.json").exists());
+
+    // Scoped uninstall only removes Claude Code
+    let uninstall_msgs = run_setup(&SetupOptions {
+        uninstall: true,
+        claude: true,
+        home_override: Some(home.to_path_buf()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(uninstall_msgs
+        .iter()
+        .any(|m| m.contains("~/.claude/settings.json")));
 }

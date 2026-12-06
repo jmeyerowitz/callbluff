@@ -33,7 +33,7 @@ pub fn render_pretty(report: &Report) -> String {
         ));
     } else if report.passed {
         out.push_str(&format!(
-            "{} — {} warning(s) below fail threshold ({} files, {}ms)\n\n",
+            "{} — {} non-blocking warning(s), 0 blocking ({} files, {}ms)\n\n",
             "! WARNINGS".yellow().bold(),
             report.findings.len(),
             report.files_analyzed,
@@ -92,8 +92,11 @@ pub fn render_pretty(report: &Report) -> String {
         .filter(|f| f.severity == Severity::Low)
         .count();
 
-    let raw_status = if report.passed {
+    let warnings_only = report.passed && !report.findings.is_empty();
+    let raw_status = if report.findings.is_empty() {
         format!("PASSED ({}/100)", report.score)
+    } else if warnings_only {
+        "WARNINGS (0 blocking)".to_string()
     } else {
         format!("BLOCKED ({}/100)", report.score)
     };
@@ -109,8 +112,10 @@ pub fn render_pretty(report: &Report) -> String {
     let line1_pad = " ".repeat(inner_w - line1_plain.chars().count());
     let line2_pad = " ".repeat(inner_w - line2.chars().count());
 
-    let colored_status = if report.passed {
+    let colored_status = if report.findings.is_empty() {
         raw_status.green().bold().to_string()
+    } else if warnings_only {
+        raw_status.yellow().bold().to_string()
     } else {
         raw_status.red().bold().to_string()
     };
@@ -122,6 +127,17 @@ pub fn render_pretty(report: &Report) -> String {
          │ {line2}{line2_pad} │\n\
          └{border}┘\n",
     ));
+
+    if warnings_only {
+        out.push_str(&format!(
+            "{}\n",
+            format!(
+                "No blocking shortcuts found — review the {} non-blocking warning(s) above if unexpected.",
+                report.findings.len()
+            )
+            .dimmed()
+        ));
+    }
 
     out
 }

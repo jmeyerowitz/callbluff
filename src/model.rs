@@ -69,15 +69,21 @@ pub struct Report {
 
 impl Report {
     pub fn compute_score(findings: &[Finding]) -> u8 {
-        let penalty: u32 = findings
+        let high_penalty: u32 = findings
+            .iter()
+            .filter(|f| f.severity == Severity::High)
+            .count() as u32
+            * 20;
+        let warning_penalty: u32 = findings
             .iter()
             .map(|f| match f.severity {
-                Severity::High => 20,
+                Severity::High => 0,
                 Severity::Medium => 8,
                 Severity::Low => 3,
             })
-            .sum();
-        100u32.saturating_sub(penalty) as u8
+            .sum::<u32>()
+            .min(40);
+        100u32.saturating_sub(high_penalty + warning_penalty) as u8
     }
 
     pub fn new(

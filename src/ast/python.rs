@@ -351,10 +351,13 @@ fn inspect_except(node: Node<'_>, src: &[u8], sem: &mut FileSemantics) {
         false
     };
 
+    let has_comment = crate::ast::extract::node_has_explanatory_comment(node, src);
+
     sem.catches.push(CatchBlock {
         line,
         end_line,
         is_swallowed,
+        has_comment,
         snippet: one_line_snippet(node_text(node, src), 120),
     });
 }

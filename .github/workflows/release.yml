@@ -74,9 +74,10 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Prepare checksums and installer
+      - name: Prepare checksums and installers
         run: |
           cp install.sh artifacts/install.sh
+          cp install.ps1 artifacts/install.ps1
           cd artifacts
           sha256sum callbluff-* > checksums.txt
           cat checksums.txt

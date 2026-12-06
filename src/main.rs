@@ -9,10 +9,11 @@ use callbluff::mcp::serve_stdio;
 use callbluff::model::Severity;
 use callbluff::reporter::{self, OutputFormat};
 use callbluff::rules::all_rules;
-use callbluff::setup::{run_setup, SetupOptions};
+use callbluff::setup::{format_setup_plan, plan_setup, run_setup, SetupOptions};
 use callbluff::verify::run_verify;
 use callbluff::{run_check, run_scan};
 use clap::{Parser, Subcommand};
+use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -63,7 +64,7 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
         format: OutputFormat,
     },
-    /// Auto-configure callbluff globally for all detected AI tools (Antigravity, Claude Code, Cursor, Codex, Gemini)
+    /// Configure callbluff globally for detected AI tools (shows exact changes before writing)
     Setup {
         /// Remove global callbluff hooks, skills, and MCP entries
         #[arg(long)]
@@ -71,6 +72,27 @@ enum Commands {
         /// Pre-configure all supported AI tools even if their config directory doesn't exist yet
         #[arg(long)]
         all: bool,
+        /// Preview exact files that would be created or modified without changing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// Apply changes without prompting for confirmation
+        #[arg(short = 'y', long)]
+        yes: bool,
+        /// Configure Antigravity only (~/.gemini/config/)
+        #[arg(long)]
+        antigravity: bool,
+        /// Configure Claude Code only (~/.claude/settings.json)
+        #[arg(long)]
+        claude: bool,
+        /// Configure Cursor only (~/.cursor/)
+        #[arg(long)]
+        cursor: bool,
+        /// Configure OpenAI Codex CLI only (~/.codex/)
+        #[arg(long)]
+        codex: bool,
+        /// Configure Gemini CLI only (~/.gemini/settings.json)
+        #[arg(long)]
+        gemini: bool,
     },
     /// Manage AI harness hooks, rules, and MCP configs (Claude Code, Cursor, Codex, Gemini CLI, Antigravity)
     Hook {
@@ -191,13 +213,63 @@ fn dispatch() -> Result<ExitCode> {
                 ExitCode::from(1)
             })
         }
-        Commands::Setup { uninstall, all } => {
-            let msgs = run_setup(&SetupOptions {
+        Commands::Setup {
+            uninstall,
+            all,
+            dry_run,
+            yes,
+            antigravity,
+            claude,
+            cursor,
+            codex,
+            gemini,
+        } => {
+            let opts = SetupOptions {
                 uninstall,
                 all,
+                dry_run,
+                antigravity,
+                claude,
+                cursor,
+                codex,
+                gemini,
                 home_override: None,
                 bin_override: None,
-            })?;
+            };
+
+            if dry_run {
+                for m in run_setup(&opts)? {
+                    println!("{m}");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            let plan = plan_setup(&opts)?;
+            if plan.tools.is_empty() {
+                for line in format_setup_plan(&plan) {
+                    println!("{line}");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            if !yes && io::stdin().is_terminal() {
+                for line in format_setup_plan(&plan) {
+                    println!("{line}");
+                }
+                println!();
+                print!("Apply these changes? [y/N]: ");
+                io::stdout().flush()?;
+                let mut answer = String::new();
+                io::stdin().read_line(&mut answer)?;
+                let norm = answer.trim().to_ascii_lowercase();
+                if norm != "y" && norm != "yes" {
+                    println!("Cancelled — no files were changed.");
+                    return Ok(ExitCode::SUCCESS);
+                }
+                println!();
+            }
+
+            let msgs = run_setup(&opts)?;
             for m in msgs {
                 println!("{m}");
             }

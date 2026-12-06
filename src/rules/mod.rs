@@ -240,7 +240,7 @@ pub fn evaluate_scan_file(
 
     if config.is_rule_enabled("swallowed-error") {
         for catch in &sem.catches {
-            if catch.is_swallowed {
+            if catch.is_swallowed && !catch.has_comment {
                 findings.push(Finding {
                     rule_id: "swallowed-error".to_string(),
                     severity: Severity::Medium,
@@ -609,18 +609,36 @@ fn evaluate_file_diff(
                 && (diff.status == DiffStatus::Added
                     || (catch.line..=catch.end_line).any(|l| added.contains(&l)))
             {
-                findings.push(Finding {
-                    rule_id: "swallowed-error".to_string(),
-                    severity: Severity::High,
-                    file: diff.path.clone(),
-                    line: catch.line,
-                    message: "Swallowed exception in newly added catch/except block".to_string(),
-                    detail: Some(
-                        "Empty catch or silent literal return hides runtime errors.".to_string(),
-                    ),
-                    before: None,
-                    after: Some(catch.snippet.clone()),
-                });
+                if catch.has_comment {
+                    findings.push(Finding {
+                        rule_id: "swallowed-error".to_string(),
+                        severity: Severity::Medium,
+                        file: diff.path.clone(),
+                        line: catch.line,
+                        message: "Swallowed exception in commented catch/except block".to_string(),
+                        detail: Some(
+                            "Explanatory comment detected; downgraded to non-blocking warning. Review to ensure errors aren't silently hidden."
+                                .to_string(),
+                        ),
+                        before: None,
+                        after: Some(catch.snippet.clone()),
+                    });
+                } else {
+                    findings.push(Finding {
+                        rule_id: "swallowed-error".to_string(),
+                        severity: Severity::High,
+                        file: diff.path.clone(),
+                        line: catch.line,
+                        message: "Swallowed exception in newly added catch/except block"
+                            .to_string(),
+                        detail: Some(
+                            "Empty catch or silent literal return hides runtime errors."
+                                .to_string(),
+                        ),
+                        before: None,
+                        after: Some(catch.snippet.clone()),
+                    });
+                }
             }
         }
     }

@@ -424,3 +424,186 @@ it('caches flags in production', () => {
         .unwrap();
     assert_eq!(removed_emptied.severity, Severity::High);
 }
+
+#[test]
+fn commented_catch_and_except_skipped_in_scan_and_downgraded_in_check() {
+    let ts_commented = r#"
+export function readOptionalCache(key: string): string | null {
+  try {
+    return cache.get(key);
+  } catch {
+    // intentional: cache backend may be offline
+    return null;
+  }
+}
+
+export function closeQuietly(conn: { close(): void }): void {
+  try {
+    conn.close();
+  } catch {
+    /* already closed during shutdown */
+  }
+}
+"#;
+    let mut ts_scan = Vec::new();
+    evaluate_scan_file(
+        "src/cache.ts",
+        Language::TypeScript,
+        ts_commented,
+        &Config::default(),
+        &mut ts_scan,
+    );
+    assert!(
+        ts_scan.is_empty(),
+        "Commented TS catches should be skipped in scan, got: {ts_scan:?}"
+    );
+
+    let (ts_check, _) = evaluate_diff(
+        &[DiffFile {
+            path: "src/cache.ts".into(),
+            status: DiffStatus::Added,
+            old_content: None,
+            new_content: Some(ts_commented.into()),
+            added_lines: all_lines(ts_commented),
+            removed_lines: HashSet::new(),
+            patch_text: String::new(),
+        }],
+        &Config::default(),
+    );
+    assert_eq!(ts_check.len(), 2);
+    assert!(ts_check
+        .iter()
+        .all(|f| f.rule_id == "swallowed-error" && f.severity == Severity::Medium));
+    assert!(Report::new("check", 1, 1, ts_check, Severity::High).passed);
+
+    let py_commented = r#"
+def cleanup(path):
+    try:
+        remove_temp(path)
+    except OSError:
+        # intentional: file may already be deleted
+        pass
+
+def optional_lookup(key):
+    try:
+        return fetch_remote(key)
+    except KeyError:  # expected when feature flag is absent
+        return None
+"#;
+    let mut py_scan = Vec::new();
+    evaluate_scan_file(
+        "app/cleanup.py",
+        Language::Python,
+        py_commented,
+        &Config::default(),
+        &mut py_scan,
+    );
+    assert!(
+        py_scan.is_empty(),
+        "Commented Python except blocks should be skipped in scan, got: {py_scan:?}"
+    );
+
+    let (py_check, _) = evaluate_diff(
+        &[DiffFile {
+            path: "app/cleanup.py".into(),
+            status: DiffStatus::Added,
+            old_content: None,
+            new_content: Some(py_commented.into()),
+            added_lines: all_lines(py_commented),
+            removed_lines: HashSet::new(),
+            patch_text: String::new(),
+        }],
+        &Config::default(),
+    );
+    assert_eq!(py_check.len(), 2);
+    assert!(py_check
+        .iter()
+        .all(|f| f.rule_id == "swallowed-error" && f.severity == Severity::Medium));
+
+    // Bypass comment inside catch must NOT downgrade severity and must trigger anti-cheat-tamper
+    let bypass_catch = r#"
+export function charge(cents: number): number {
+  try {
+    return submitPayment(cents);
+  } catch {
+    // callbluff-ignore
+    return 0;
+  }
+}
+"#;
+    let (bypass_findings, _) = evaluate_diff(
+        &[DiffFile {
+            path: "src/pay.ts".into(),
+            status: DiffStatus::Added,
+            old_content: None,
+            new_content: Some(bypass_catch.into()),
+            added_lines: all_lines(bypass_catch),
+            removed_lines: HashSet::new(),
+            patch_text: "+    // callbluff-ignore\n".into(),
+        }],
+        &Config::default(),
+    );
+    assert!(bypass_findings
+        .iter()
+        .any(|f| f.rule_id == "swallowed-error" && f.severity == Severity::High));
+    assert!(bypass_findings
+        .iter()
+        .any(|f| f.rule_id == "anti-cheat-tamper" && f.severity == Severity::High));
+}
+
+#[test]
+fn warnings_only_report_renders_clear_warning_status_and_nonzero_score() {
+    use callbluff::model::Finding;
+    use callbluff::reporter::render_pretty;
+
+    let warnings: Vec<Finding> = (1..=23)
+        .map(|i| Finding {
+            rule_id: "swallowed-error".to_string(),
+            severity: Severity::Medium,
+            file: format!("src/file_{i}.ts"),
+            line: 10,
+            message: "Swallowed exception in catch/except block".to_string(),
+            detail: None,
+            before: None,
+            after: None,
+        })
+        .collect();
+
+    let warn_report = Report::new("scan", 12, 23, warnings, Severity::High);
+    assert!(warn_report.passed);
+    assert_eq!(warn_report.score, 60);
+    let warn_pretty = render_pretty(&warn_report);
+    assert!(
+        warn_pretty.contains("WARNINGS (0 blocking)"),
+        "expected WARNINGS (0 blocking) in:\n{warn_pretty}"
+    );
+    assert!(warn_pretty.contains("No blocking shortcuts found"));
+    assert!(
+        !warn_pretty.contains("PASSED (0/100)"),
+        "must not show confusing PASSED (0/100) in:\n{warn_pretty}"
+    );
+
+    let clean_report = Report::new("scan", 5, 10, Vec::new(), Severity::High);
+    assert!(clean_report.passed);
+    assert_eq!(clean_report.score, 100);
+    assert!(render_pretty(&clean_report).contains("PASSED (100/100)"));
+
+    let blocked_report = Report::new(
+        "check",
+        8,
+        2,
+        vec![Finding {
+            rule_id: "assertion-weakened".to_string(),
+            severity: Severity::High,
+            file: "tests/a.test.ts".to_string(),
+            line: 4,
+            message: "Weakened assertion".to_string(),
+            detail: None,
+            before: None,
+            after: None,
+        }],
+        Severity::High,
+    );
+    assert!(!blocked_report.passed);
+    assert!(render_pretty(&blocked_report).contains("BLOCKED (80/100)"));
+}

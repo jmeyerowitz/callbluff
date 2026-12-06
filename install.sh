@@ -29,7 +29,7 @@ case "$OS" in
     esac
     ;;
   *)
-    echo "callbluff: unsupported OS: $OS (download Windows zip from https://github.com/$REPO/releases)" >&2
+    echo "callbluff: unsupported OS: $OS (on Windows, run: irm https://callbluff.dev/install.ps1 | iex)" >&2
     exit 1
     ;;
 esac

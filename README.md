@@ -24,9 +24,17 @@ You only ever have to do this **once**—no editing JSON files, no copying confi
   ```bash
   curl -fsSL https://callbluff.dev/install.sh | sh && callbluff setup
   ```
-* **Windows:** Download `callbluff-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/jmeyerowitz/callbluff/releases/latest), extract `callbluff.exe` into your `PATH`, then run `callbluff setup`.
+* **Windows (PowerShell 1-line installer):**
+  ```powershell
+  irm https://callbluff.dev/install.ps1 | iex
+  callbluff setup
+  ```
 
-`callbluff setup` automatically detects which AI coding tools are on your computer (**Antigravity, Claude Code, Cursor, OpenAI Codex, Gemini CLI**) and wires up global hooks + MCP tools for you—zero manual file editing.
+`callbluff setup` detects which AI coding tools are on your computer (**Antigravity, Claude Code, Cursor, OpenAI Codex, Gemini CLI**), shows the exact config files it will create or update, and asks for confirmation before changing anything. Want to preview first or configure just one tool?
+```bash
+callbluff setup --dry-run      # preview exact files without modifying anything
+callbluff setup --claude       # configure Claude Code only (or --cursor, --antigravity, --codex, --gemini)
+```
 
 From that moment on, every time your AI finishes editing code in **any** project, `callbluff` checks its work automatically before it stops. Want to undo it later? Run `callbluff setup --uninstall`.
 
@@ -38,9 +46,10 @@ Prefer not to touch the terminal yourself? **Paste this prompt straight into Ant
 
 ```text
 Install callbluff on my machine (brew install jmeyerowitz/tap/callbluff on Mac,
-or curl -fsSL https://callbluff.dev/install.sh | sh on Mac/Linux), run callbluff setup
-so it protects all my projects automatically, and then run callbluff scan here to tell
-me if there are any fake tests or hidden errors.
+curl -fsSL https://callbluff.dev/install.sh | sh on Mac/Linux, or
+irm https://callbluff.dev/install.ps1 | iex on Windows PowerShell), run
+callbluff setup --yes so it protects all my projects automatically, and then run
+callbluff scan here to tell me if there are any fake tests or hidden errors.
 ```
 
 ---
@@ -138,7 +147,7 @@ Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened t
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.5
+- uses: jmeyerowitz/callbluff@v0.1.6
   with:
     base: origin/main
     fail-on: high
@@ -181,7 +190,10 @@ cargo install --git https://github.com/jmeyerowitz/callbluff
      ```bash
      rm -f ~/.local/bin/callbluff
      ```
-   * **Windows:** Delete `callbluff.exe` from wherever you extracted it.
+   * **Windows (PowerShell):**
+     ```powershell
+     Remove-Item -Recurse -Force "$env:LOCALAPPDATA\callbluff"
+     ```
 
 ---
 
@@ -193,6 +205,7 @@ cargo install --git https://github.com/jmeyerowitz/callbluff
 - [x] **v0.1.3:** One-command global auto-setup (`callbluff setup` / `--uninstall`) across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI + non-git safe hooks
 - [x] **v0.1.4:** Native Antigravity (`--antigravity`) and Cursor (`--cursor`) Stop hook contracts, stdin `cwd` / multi-repo parent-folder discovery, and `stop_hook_active` / `continuationActive` loop guards
 - [x] **v0.1.5:** Split-test awareness for `assertion-removed` (downgrades legitimate same-file strict test splits to non-blocking warnings while keeping cheat attempts blocked)
+- [x] **v0.1.6:** Commented `catch`/`except` awareness (zero noise in `scan`, non-blocking warning in `check`), clearer `WARNINGS (0 blocking)` summary UI, interactive preview + `--dry-run` + per-tool flags for `callbluff setup`, and 1-line Windows PowerShell installer (`install.ps1`)
 - [ ] **v0.2:** `npx` / `uvx` wrappers, Go & Rust Tree-sitter grammars, and diff-scoped micro-mutation testing
 
 ---
