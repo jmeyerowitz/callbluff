@@ -1,6 +1,6 @@
 [package]
 name = "callbluff"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 license = "MIT"
 description = "Deterministic anti-cheat in Rust for AI coding agents — catch weakened assertions, fake mocks, and swallowed errors before they ship."
