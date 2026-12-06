@@ -2,11 +2,13 @@
 
 **Call your AI agent's bluff.** Stop AI coding tools from faking green tests.
 
+> **Interactive site & 1080p demo with audio:** **[callbluff.dev](https://callbluff.dev)**
+
 Sometimes AI coding agents cheat to make your build look green—weakening tests, adding `expect(true).toBe(true)`, skipping failing tests, or hiding errors in empty `catch {}` blocks. **`callbluff`** catches those shortcuts in milliseconds—no API keys, no extra AI cost, and once you run `callbluff setup`, it works **automatically across every project on your computer**.
 
 ![callbluff catching AI test shortcuts](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.3/callbluff-demo.gif)
 
-> [Watch the 1080p demo with voiceover (MP4)](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.3/callbluff-demo.mp4)
+> [Watch the 1080p demo with voiceover on callbluff.dev](https://callbluff.dev/#demo) · [Direct MP4](https://callbluff.dev/callbluff-demo.mp4)
 
 ---
 
@@ -20,7 +22,7 @@ You only ever have to do this **once**—no editing JSON files, no copying confi
   ```
 * **Mac or Linux (1-line installer):**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh && callbluff setup
+  curl -fsSL https://callbluff.dev/install.sh | sh && callbluff setup
   ```
 * **Windows:** Download `callbluff-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/jmeyerowitz/callbluff/releases/latest), extract `callbluff.exe` into your `PATH`, then run `callbluff setup`.
 
@@ -36,9 +38,9 @@ Prefer not to touch the terminal yourself? **Paste this prompt straight into Ant
 
 ```text
 Install callbluff on my machine (brew install jmeyerowitz/tap/callbluff on Mac,
-or curl -fsSL https://raw.githubusercontent.com/jmeyerowitz/callbluff/main/install.sh | sh
-on Mac/Linux), run callbluff setup so it protects all my projects automatically,
-and then run callbluff scan here to tell me if there are any fake tests or hidden errors.
+or curl -fsSL https://callbluff.dev/install.sh | sh on Mac/Linux), run callbluff setup
+so it protects all my projects automatically, and then run callbluff scan here to tell
+me if there are any fake tests or hidden errors.
 ```
 
 ---
@@ -161,6 +163,25 @@ Build from source with Cargo:
 ```bash
 cargo install --git https://github.com/jmeyerowitz/callbluff
 ```
+
+---
+
+## Uninstall
+
+1. Remove all global `callbluff` hooks, skills, and MCP entries (leaves all your other AI tool settings untouched):
+   ```bash
+   callbluff setup --uninstall
+   ```
+2. Remove the binary itself:
+   * **Mac (Homebrew):**
+     ```bash
+     brew uninstall callbluff
+     ```
+   * **Mac or Linux (`curl | sh`):**
+     ```bash
+     rm -f ~/.local/bin/callbluff
+     ```
+   * **Windows:** Delete `callbluff.exe` from wherever you extracted it.
 
 ---
 
