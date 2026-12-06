@@ -6,7 +6,7 @@
 
 Sometimes AI coding agents cheat to make your build look green—weakening tests, adding `expect(true).toBe(true)`, skipping failing tests, or hiding errors in empty `catch {}` blocks. **`callbluff`** catches those shortcuts in milliseconds—no API keys, no extra AI cost, and once you run `callbluff setup`, it works **automatically across every project on your computer**.
 
-![callbluff catching AI test shortcuts](https://github.com/jmeyerowitz/callbluff/releases/download/v0.1.3/callbluff-demo.gif)
+![callbluff catching AI test shortcuts](https://github.com/nadrojlabs/callbluff/releases/download/v0.1.3/callbluff-demo.gif)
 
 > [Watch the 1080p demo with voiceover on callbluff.dev](https://callbluff.dev/#demo) · [Direct MP4](https://callbluff.dev/callbluff-demo.mp4)
 
@@ -18,7 +18,7 @@ You only ever have to do this **once**—no editing JSON files, no copying confi
 
 * **Mac (Homebrew — recommended):**
   ```bash
-  brew install jmeyerowitz/tap/callbluff && callbluff setup
+  brew install nadrojlabs/tap/callbluff && callbluff setup
   ```
 * **Mac or Linux (1-line installer):**
   ```bash
@@ -45,7 +45,7 @@ From that moment on, every time your AI finishes editing code in **any** project
 Prefer not to touch the terminal yourself? **Paste this prompt straight into Antigravity, Cursor, Claude Code, Codex, or Gemini:**
 
 ```text
-Install callbluff on my machine (brew install jmeyerowitz/tap/callbluff on Mac,
+Install callbluff on my machine (brew install nadrojlabs/tap/callbluff on Mac,
 curl -fsSL https://callbluff.dev/install.sh | sh on Mac/Linux, or
 irm https://callbluff.dev/install.ps1 | iex on Windows PowerShell), run
 callbluff setup --yes so it protects all my projects automatically, and then run
@@ -147,7 +147,7 @@ Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened t
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: jmeyerowitz/callbluff@v0.1.6
+- uses: nadrojlabs/callbluff@v0.1.6
   with:
     base: origin/main
     fail-on: high
@@ -170,7 +170,7 @@ test_command: "npx vitest run"
 
 Build from source with Cargo:
 ```bash
-cargo install --git https://github.com/jmeyerowitz/callbluff
+cargo install --git https://github.com/nadrojlabs/callbluff
 ```
 
 ---
@@ -199,7 +199,7 @@ cargo install --git https://github.com/jmeyerowitz/callbluff
 
 ## Roadmap
 
-- [x] **v0.1.0:** Native Rust + Tree-sitter engine (TS/JS/Python), 10 deterministic rules, Claude Code `Stop` hook, `scan`, `verify` worktree runner, JSON/SARIF output, GitHub Action, prebuilt cross-platform binaries, Homebrew tap (`brew install jmeyerowitz/tap/callbluff`), and `curl | sh` installer
+- [x] **v0.1.0:** Native Rust + Tree-sitter engine (TS/JS/Python), 10 deterministic rules, Claude Code `Stop` hook, `scan`, `verify` worktree runner, JSON/SARIF output, GitHub Action, prebuilt cross-platform binaries, Homebrew tap (`brew install nadrojlabs/tap/callbluff`), and `curl | sh` installer
 - [x] **v0.1.1:** Built-in stdio MCP server (`callbluff mcp`) + per-project multi-harness setup
 - [x] **v0.1.2:** Native blocking `Stop` / `AfterAgent` hooks for Cursor, Codex CLI, and Gemini CLI
 - [x] **v0.1.3:** One-command global auto-setup (`callbluff setup` / `--uninstall`) across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI + non-git safe hooks

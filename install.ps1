@@ -8,7 +8,7 @@ try {
     # Ignore on platforms where SecurityProtocol is managed automatically
 }
 
-$Repo = "jmeyerowitz/callbluff"
+$Repo = "nadrojlabs/callbluff"
 $Target = "x86_64-pc-windows-msvc"
 $Archive = "callbluff-$Target.zip"
 

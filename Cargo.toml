@@ -4,7 +4,8 @@ version = "0.1.6"
 edition = "2021"
 license = "MIT"
 description = "Deterministic anti-cheat in Rust for AI coding agents — catch weakened assertions, fake mocks, and swallowed errors before they ship."
-repository = "https://github.com/jmeyerowitz/callbluff"
+repository = "https://github.com/nadrojlabs/callbluff"
+homepage = "https://callbluff.dev"
 keywords = ["ai", "agents", "testing", "linter", "tree-sitter"]
 categories = ["command-line-utilities", "development-tools::testing"]
 

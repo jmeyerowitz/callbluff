@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="jmeyerowitz/callbluff"
+REPO="nadrojlabs/callbluff"
 INSTALL_DIR="${CALLBLUFF_INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s)"

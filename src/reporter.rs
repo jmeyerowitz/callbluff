@@ -204,7 +204,7 @@ pub fn render_sarif(report: &Report) -> Result<String> {
                 "driver": {
                     "name": "callbluff",
                     "version": env!("CARGO_PKG_VERSION"),
-                    "informationUri": "https://github.com/jmeyerowitz/callbluff"
+                    "informationUri": "https://github.com/nadrojlabs/callbluff"
                 }
             },
             "results": results

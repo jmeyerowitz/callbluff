@@ -1,6 +1,6 @@
 name: "callbluff"
 description: "Deterministic anti-cheat for AI coding agents — catch weakened assertions, fake mocks, and swallowed errors."
-author: "Jordan Meyerowitz"
+author: "Nadroj Labs"
 inputs:
   base:
     description: "Git base ref to diff against (e.g. origin/main)"
