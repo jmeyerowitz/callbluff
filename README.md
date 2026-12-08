@@ -1,10 +1,15 @@
 # callbluff
 
+[![Release](https://img.shields.io/github/v/release/nadrojlabs/callbluff?color=10B981&label=release)](https://github.com/nadrojlabs/callbluff/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-slate)](https://callbluff.dev)
+[![Website](https://img.shields.io/badge/site-callbluff.dev-0EA5E9)](https://callbluff.dev)
+
 **Call your AI agent's bluff.** Stop AI coding tools from faking green tests.
 
-> **Interactive site & 1080p demo with audio:** **[callbluff.dev](https://callbluff.dev)**
+> **Site, full 10-rule catalog, and 1080p demo with audio:** **[callbluff.dev](https://callbluff.dev)** · [All 10 Rules](https://callbluff.dev/rules) · [vs. LLM Review](https://callbluff.dev/compare/callbluff-vs-llm-code-review)
 
-Sometimes AI coding agents cheat to make your build look green—weakening tests, adding `expect(true).toBe(true)`, skipping failing tests, or hiding errors in empty `catch {}` blocks. **`callbluff`** catches those shortcuts in milliseconds—no API keys, no extra AI cost, and once you run `callbluff setup`, it works **automatically across every project on your computer**.
+Sometimes AI coding agents cheat to make your build look green: weakening tests, adding `expect(true).toBe(true)`, skipping failing tests, or hiding errors in empty `catch {}` blocks. **`callbluff`** catches those shortcuts in milliseconds with zero API keys and zero extra AI cost, and once you run `callbluff setup`, it works **automatically across every project on your computer**.
 
 ![callbluff catching AI test shortcuts](https://github.com/nadrojlabs/callbluff/releases/download/v0.1.3/callbluff-demo.gif)
 
@@ -14,9 +19,9 @@ Sometimes AI coding agents cheat to make your build look green—weakening tests
 
 ## Get Started in 1 Command (Set It & Forget It)
 
-You only ever have to do this **once**—no editing JSON files, no copying configs into every repo.
+You only ever have to do this **once**: no editing JSON files, no copying configs into every repo.
 
-* **Mac (Homebrew — recommended):**
+* **Mac (Homebrew, recommended):**
   ```bash
   brew install nadrojlabs/tap/callbluff && callbluff setup
   ```
@@ -56,21 +61,21 @@ callbluff scan here to tell me if there are any fake tests or hidden errors.
 
 ## The 3 Commands Explained (`check`, `scan`, `verify`)
 
-### `callbluff check` — Catch shortcuts in what your AI *just* changed
+### `callbluff check`: Catch shortcuts in what your AI *just* changed
 * **What it does:** Compares *before vs. after* on the files your AI just touched and flags deleted assertions, weakened checks, fake mocks, or swallowed errors.
-* **When to use it:** **You don’t have to remember**—after `callbluff setup`, your AI tool runs this automatically before finishing a task. (You can also run `callbluff check` manually in terminal anytime.)
+* **When to use it:** **You don't have to remember.** After `callbluff setup`, your AI tool runs this automatically before finishing a task. (You can also run `callbluff check` manually in terminal anytime.)
 ```bash
 callbluff check
 ```
 
-### `callbluff scan` — Health-check an existing project
-* **What it does:** Scans *every* file in a project (read-only—never edits your code) to find fake tests like `expect(true).toBe(true)` or hidden errors an AI left behind earlier.
+### `callbluff scan`: Health-check an existing project
+* **What it does:** Scans *every* file in a project (read-only, never edits your code) to find fake tests like `expect(true).toBe(true)` or hidden errors an AI left behind earlier.
 * **When to use it:** Run `callbluff scan` once inside an existing project when you first install `callbluff`, or anytime you want a full-project audit.
 ```bash
 callbluff scan
 ```
 
-### `callbluff verify` — Prove the tests actually catch bugs
+### `callbluff verify`: Prove the tests actually catch bugs
 * **What it does:** Runs your test suite twice in a hidden temporary copy: (1) old tests against your new code (proves the AI didn’t move the goalposts), and (2) brand-new tests against the old code (proves new tests actually fail before the fix).
 * **When to use it:** Optional deeper check before a big launch or merge. *(Swap `"npm test"` for `pytest`, `npx vitest run`, etc., or omit `--test-cmd` to auto-detect.)*
 ```bash
@@ -141,7 +146,7 @@ callbluff hook init --all
 
 ### Automatic Pull Request Checks (GitHub Action)
 
-Blocks Pull Requests on GitHub if someone—or a cloud coding agent—weakened tests or hid errors:
+Blocks Pull Requests on GitHub if someone (or a cloud coding agent) weakened tests or hid errors:
 
 ```yaml
 - uses: actions/checkout@v4
@@ -213,8 +218,8 @@ cargo install --git https://github.com/nadrojlabs/callbluff
 
 ## Contributing
 
-Want to add a new anti-cheat rule or language grammar? See [CONTRIBUTING_RULES.md](CONTRIBUTING_RULES.md).
+Contributions, bug reports, false-positive reports, and new Tree-sitter grammars are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTING_RULES.md](CONTRIBUTING_RULES.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

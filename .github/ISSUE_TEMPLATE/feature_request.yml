@@ -1,0 +1,16 @@
+name: Feature / Language Request
+description: Suggest a new rule, Tree-sitter language grammar, or harness integration
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      placeholder: "Describe the AI shortcut, language (Go, Rust, Java...), or harness workflow."
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example before/after snippet (if applicable)
+      placeholder: "Optional code example showing what should be caught or ignored."
