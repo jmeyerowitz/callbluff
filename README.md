@@ -216,6 +216,16 @@ cargo install --git https://github.com/nadrojlabs/callbluff
 
 ---
 
+## MCP Server Listing
+
+Browse `callbluff`'s MCP tools (`callbluff_check`, `callbluff_scan`, `callbluff_verify`, `callbluff_rules`) on [Glama](https://glama.ai/mcp/servers/nadrojlabs/callbluff):
+
+<a href="https://glama.ai/mcp/servers/nadrojlabs/callbluff">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/nadrojlabs/callbluff/badge" alt="callbluff MCP server" />
+</a>
+
+---
+
 ## Contributing
 
 Contributions, bug reports, false-positive reports, and new Tree-sitter grammars are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [CONTRIBUTING_RULES.md](CONTRIBUTING_RULES.md).
